@@ -9,7 +9,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -27,7 +26,6 @@ interface DiagnosticsViewProps {
   focusedFlagId: string | null;
   onUpdateTechState: (updater: (prev: TechnicianState) => TechnicianState) => void;
   onJumpToSheet: (sheetId: number, netName?: string) => void;
-  onAskAiAbout: (prompt: string) => void;
 }
 
 export default function DiagnosticsView({
@@ -36,7 +34,6 @@ export default function DiagnosticsView({
   focusedFlagId,
   onUpdateTechState,
   onJumpToSheet,
-  onAskAiAbout,
 }: DiagnosticsViewProps) {
   const [codeQuery, setCodeQuery] = useState('');
   const [selectedEmergencyCode, setSelectedEmergencyCode] = useState<string>(
@@ -308,18 +305,6 @@ export default function DiagnosticsView({
                         גיליון {sid}
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAskAiAbout(
-                          `בצע אבחון שורש מעמיק לקוד שגיאה CANopen ${activeEmergency.code} (${activeEmergency.title}) בכרטיס Crouzet 80350001 (PCB I144-03H1-2.0.2). כלול סדר בדיקות רב-מודד ואמצעי זהירות.`
-                        )
-                      }
-                      className="px-3 py-1.5 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      אבחון AI מעמיק
-                    </button>
                   </div>
                 </div>
 

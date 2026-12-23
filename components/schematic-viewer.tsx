@@ -11,7 +11,6 @@ import {
   Printer,
   RotateCcw,
   Search,
-  Sparkles,
   ZoomIn,
   ZoomOut,
   X,
@@ -41,7 +40,6 @@ interface SchematicViewerProps {
   onSelectSheet: (sheetId: number) => void;
   onSelectNet: (netName: string | null) => void;
   onSelectComponent: (componentId: string | null) => void;
-  onAskAiAbout: (prompt: string) => void;
   onOpenDiagnosticsForFlag: (flagId: string) => void;
 }
 
@@ -55,7 +53,6 @@ export default function SchematicViewer({
   onSelectSheet,
   onSelectNet,
   onSelectComponent,
-  onAskAiAbout,
   onOpenDiagnosticsForFlag,
 }: SchematicViewerProps) {
   const [zoom, setZoom] = useState(1);
@@ -595,8 +592,8 @@ export default function SchematicViewer({
                   </div>
                 </div>
 
-                <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-                  {selectedCompInfo.datasheetUrl && (
+                {selectedCompInfo.datasheetUrl && (
+                  <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
                     <a
                       href={selectedCompInfo.datasheetUrl}
                       target="_blank"
@@ -606,20 +603,8 @@ export default function SchematicViewer({
                       <ExternalLink className="w-3.5 h-3.5" />
                       פתח Datasheet רשמי
                     </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskAiAbout(
-                        `תן ניתוח הנדסי ובדיקות מומלצות לרכיב ${selectedCompInfo.title} (${selectedCompInfo.designator}) בכרטיס Crouzet 80350001.`
-                      )
-                    }
-                    className="w-full py-2 px-3 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    נתח רכיב עם AI
-                  </button>
-                </div>
+                  </div>
+                )}
               </>
             ) : selectedNetInfo ? (
               <>
@@ -684,21 +669,6 @@ export default function SchematicViewer({
                       );
                     })}
                   </div>
-                </div>
-
-                <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskAiAbout(
-                        `איך נכון למדוד ולאבחן תקלות ברשת ${selectedNetInfo.name} (${selectedNetInfo.voltageSpec}) בכרטיס Crouzet 80350001?`
-                      )
-                    }
-                    className="w-full py-2 px-3 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    שאל AI על בדיקת רשת זו
-                  </button>
                 </div>
               </>
             ) : (

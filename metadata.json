@@ -2,5 +2,5 @@
   "name": "שרטוט ואבחון — Crouzet SQ75",
   "description": "מערכת תצוגה לשרטוטים חשמליים ואבחון תקלות לכרטיסי מנוע, כולל מיפוי מלא ל-Crouzet DCmind Brushless SQ75 / SMi22 CANopen (80350001).",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

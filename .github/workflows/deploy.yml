@@ -34,9 +34,6 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
-      - name: Prepare static export (remove server-only API routes for Pages)
-        run: rm -rf app/api
-
       - name: Build static site for GitHub Pages
         env:
           STATIC_EXPORT: "true"

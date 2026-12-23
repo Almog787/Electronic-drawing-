@@ -2,14 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Moon, Sparkles, Sun } from 'lucide-react';
+import { Download, Moon, Sun } from 'lucide-react';
 import type { AppView, BoardDocument, TechnicianState } from '@/lib/types';
 import { INITIAL_DOCUMENTS } from '@/lib/crouzet-80350001';
 import SchematicViewer from './schematic-viewer';
 import DiagnosticsView from './diagnostics-view';
 import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
-import AiDiagnosisDrawer from './ai-diagnosis-drawer';
 
 const STORAGE_DOCS_KEY = 'schematic-workbench-custom-docs-v1';
 const STORAGE_TECH_PREFIX = 'schematic-workbench-tech-v1-';
@@ -33,9 +32,6 @@ export default function SchematicWorkbench() {
   const [focusedFlagId, setFocusedFlagId] = useState<string | null>(null);
   const [techStateByDoc, setTechStateByDoc] = useState<Record<string, TechnicianState>>({});
   const [isDark, setIsDark] = useState(false);
-
-  const [aiOpen, setAiOpen] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState('');
 
   // Load persisted client state asynchronously after mount to avoid hydration mismatches
   useEffect(() => {
@@ -168,9 +164,36 @@ export default function SchematicWorkbench() {
     setView('schematics');
   };
 
-  const handleAskAiAbout = (prompt: string) => {
-    setAiPrompt(prompt);
-    setAiOpen(true);
+  const handleExportActiveReport = () => {
+    const allChecks = [...activeDoc.checklist, ...activeTechState.customChecks];
+    const done = allChecks.filter((c) => activeTechState.checkedItems[c.id]).length;
+    const report = {
+      documentId: activeDoc.id,
+      partNumber: activeDoc.partNumber,
+      pcbCode: activeDoc.pcbCode,
+      exportedAt: new Date().toISOString(),
+      progress: `${done}/${allChecks.length}`,
+      faultFlags: activeDoc.faultFlags.map((f) => ({
+        id: f.id,
+        title: f.title,
+        status: activeTechState.faultStates[f.id] || 'pending',
+        notes: activeTechState.faultNotes[f.id] || '',
+      })),
+      checklist: allChecks.map((c) => ({
+        id: c.id,
+        title: c.title,
+        target: c.target,
+        checked: Boolean(activeTechState.checkedItems[c.id]),
+        measurement: activeTechState.measurements[c.id] || '',
+      })),
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeDoc.id}-report.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleOpenDiagnosticsForFlag = (flagId: string) => {
@@ -224,14 +247,11 @@ export default function SchematicWorkbench() {
           {/* Zone 3: Single Primary Action */}
           <button
             type="button"
-            onClick={() => {
-              setAiPrompt('');
-              setAiOpen(true);
-            }}
+            onClick={handleExportActiveReport}
             className="px-3.5 sm:px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            ניתוח AI
+            <Download className="w-3.5 h-3.5" />
+            ייצא דוח
           </button>
         </div>
       </header>
@@ -288,7 +308,6 @@ export default function SchematicWorkbench() {
               onSelectSheet={setActiveSheetId}
               onSelectNet={setSelectedNet}
               onSelectComponent={setSelectedComponent}
-              onAskAiAbout={handleAskAiAbout}
               onOpenDiagnosticsForFlag={handleOpenDiagnosticsForFlag}
             />
           )}
@@ -300,7 +319,6 @@ export default function SchematicWorkbench() {
               focusedFlagId={focusedFlagId}
               onUpdateTechState={handleUpdateTechState}
               onJumpToSheet={handleJumpToSheet}
-              onAskAiAbout={handleAskAiAbout}
             />
           )}
 
@@ -331,14 +349,6 @@ export default function SchematicWorkbench() {
           </span>
         </div>
       </footer>
-
-      <AiDiagnosisDrawer
-        open={aiOpen}
-        doc={activeDoc}
-        prompt={aiPrompt}
-        onPromptChange={setAiPrompt}
-        onClose={() => setAiOpen(false)}
-      />
     </div>
   );
 }
