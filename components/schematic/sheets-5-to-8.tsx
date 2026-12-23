@@ -701,10 +701,10 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
       <g transform="translate(236, 84)">
         <rect x={0} y={0} width={452} height={46} rx={3} fill="#fffbeb" stroke="#b45309" strokeWidth={1.1} />
         <text x={12} y={18} fontSize={8.4} fontWeight={700} fontFamily="var(--font-mono)" fill="#92400e">
-          * OUTPUT_1..4 DOC CONFLICT (J3 pins 10–13):
+          * OUTPUT_1..4 (J3 10–13) — Manual V7 p.15 vs p.25:
         </text>
-        <text x={12} y={35} fontSize={8} fontFamily="var(--font-mono)" fill="#78350f">
-          Manual: I_OUT_MAX = 10 mA vs Datasheet: 50 mA / 600 mA sink → limit to 10 mA until verified!
+        <text x={12} y={35} fontSize={7.8} fontFamily="var(--font-mono)" fill="#78350f">
+          p.15 table: 10 mA | p.25 diagram: 5 mA Source (3.3V) / 600 mA Sink (Brake/PLC) · VOL 5mV typ
         </text>
       </g>
 
@@ -720,17 +720,17 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
         stroke={showFaultFlags ? '#b91c1c' : '#047857'}
         strokeWidth={showFaultFlags ? 1.8 : 1.3}
       />
-      <text x={248} y={160} fontSize={8.8} fontWeight={700} fontFamily="var(--font-mono)" fill={showFaultFlags ? '#991b1b' : '#065f46'}>
-        STO / ENABLE — 2× TLP293 (P293 BLTB, 3750 Vrms, 80V Vceo) [FAULT-FLAG-03]
+      <text x={248} y={160} fontSize={8.5} fontWeight={700} fontFamily="var(--font-mono)" fill={showFaultFlags ? '#991b1b' : '#065f46'}>
+        STO / ENABLE — 2× TLP293 (p.24: 10k+10k → TVS/D → LED | 12V → 47k/20k/10nF → µP)
       </text>
 
       {/* Channel 1 */}
       <WireNet d="M 222 204 L 278 204" net="STO_1+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.9} color={showFaultFlags ? '#b91c1c' : '#047857'} />
       <WireNet d="M 222 232 L 486 232" net="STO_1-" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.6} color="#475569" />
-      <TvsSymbol x={278} y={218} label="TVS1" value="TBD" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
+      <TvsSymbol x={278} y={218} label="TVS1" value="p.24" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
       <DiodeSymbol x={344} y={218} label="D1" direction="up" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
       <WireNet d="M 278 204 L 398 204" net="STO_1+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} color={showFaultFlags ? '#b91c1c' : '#047857'} />
-      <ResistorSymbol x={420} y={204} label="R1_S" value="TBD" highlighted={showFaultFlags} />
+      <ResistorSymbol x={420} y={204} label="R1_S" value="10k+10k" highlighted={showFaultFlags} />
       <WireNet d="M 442 204 L 486 204" net="STO_1+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} color={showFaultFlags ? '#b91c1c' : '#047857'} />
       <OptoSymbol x={534} y={218} label="U_OPTO1 · TLP293" sublabel="1–2: ~1.15V · 3–4: OL" highlighted={showFaultFlags} onClick={() => onSelectComponent('U_OPTO')} />
       <WireNet d="M 582 204 L 622 204" net="STO_1+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.6} color="#047857" />
@@ -739,14 +739,17 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
       {/* Channel 2 */}
       <WireNet d="M 222 316 L 278 316" net="STO_2+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.9} color={showFaultFlags ? '#b91c1c' : '#047857'} />
       <WireNet d="M 222 344 L 486 344" net="STO_2-" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.6} color="#475569" />
-      <TvsSymbol x={278} y={330} label="TVS2" value="TBD" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
+      <TvsSymbol x={278} y={330} label="TVS2" value="p.24" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
       <DiodeSymbol x={344} y={330} label="D2" direction="up" highlighted={showFaultFlags} onClick={() => onSelectComponent('TVS_STO')} />
       <WireNet d="M 278 316 L 398 316" net="STO_2+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} color={showFaultFlags ? '#b91c1c' : '#047857'} />
-      <ResistorSymbol x={420} y={316} label="R2_S" value="TBD" highlighted={showFaultFlags} />
+      <ResistorSymbol x={420} y={316} label="R2_S" value="10k+10k" highlighted={showFaultFlags} />
       <WireNet d="M 442 316 L 486 316" net="STO_2+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} color={showFaultFlags ? '#b91c1c' : '#047857'} />
       <OptoSymbol x={534} y={330} label="U_OPTO2 · TLP293" sublabel="1–2: ~1.15V · 3–4: OL" highlighted={showFaultFlags} onClick={() => onSelectComponent('U_OPTO')} />
       <WireNet d="M 582 316 L 622 316" net="STO_2+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.6} color="#047857" />
       <NetTag x={614} y={316} net="STO_2+" selectedNet={selectedNet} onSelectNet={onSelectNet} />
+      <text x={248} y={386} fontSize={7.6} fontFamily="var(--font-mono)" fill="#475569">
+        Manual V7 p.24 · Output side: +12V → TLP293 → 47kΩ → 20kΩ/10nF → µP | Thresholds: Low -2..4V · High 4.6..75V
+      </text>
 
       {/* Right Column: Scorched 4-pin JST (FAULT-FLAG-02) + Micro-USB B + FTDI FT232RQ */}
       <BlockNode

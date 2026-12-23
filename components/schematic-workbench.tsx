@@ -12,7 +12,7 @@ import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
 
 const STORAGE_DOCS_KEY = 'schematic-workbench-custom-docs-v1';
-const STORAGE_OVERRIDES_KEY = 'schematic-workbench-doc-overrides-v4';
+const STORAGE_OVERRIDES_KEY = 'schematic-workbench-doc-overrides-v5';
 const STORAGE_TECH_PREFIX = 'schematic-workbench-tech-v1-';
 const STORAGE_THEME_KEY = 'schematic-workbench-theme-v1';
 

@@ -132,6 +132,24 @@ export interface BoardZone {
   details: string[];
 }
 
+export interface StatusLedEntry {
+  id: string;
+  color: 'green' | 'red' | 'both';
+  pattern: string;
+  state: string;
+  meaning: string;
+  action: string;
+}
+
+export interface EquivalentCircuitSpec {
+  id: string;
+  name: string;
+  impedance: string;
+  lowThreshold: string;
+  highThreshold: string;
+  topology: string;
+}
+
 export interface BoardDocument {
   id: string;
   title: string;
@@ -151,6 +169,9 @@ export interface BoardDocument {
   boardZones?: BoardZone[];
   thermalNotes?: string[];
   officialAccessories?: OfficialAccessory[];
+  equivalentCircuits?: EquivalentCircuitSpec[];
+  protectionNotes?: string[];
+  statusLedTable?: StatusLedEntry[];
   systemParameters: SystemParameter[];
   connectors: ConnectorSpec[];
   sheets: SchematicSheetMeta[];

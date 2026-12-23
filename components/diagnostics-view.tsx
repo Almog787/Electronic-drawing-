@@ -526,7 +526,77 @@ export default function DiagnosticsView({
             ) : null}
           </div>
         </div>
+
+        {/* CANopen Error Objects Reference Bar (Appendix B p. 32–33 & p. 13) */}
+        <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">אובייקטי בדיקה ב-CANopen:</span>
+          <span>
+            <code className="font-mono font-semibold text-blue-700 dark:text-blue-400" dir="ltr">0x603F:00</code> שגיאה אחרונה
+          </span>
+          <span>
+            <code className="font-mono font-semibold text-blue-700 dark:text-blue-400" dir="ltr">0x1001:00</code> אוגר (ביט 1 זרם, 2 מתח, 3 טמפ׳, 4 תקשורת)
+          </span>
+          <span>
+            <code className="font-mono font-semibold text-blue-700 dark:text-blue-400" dir="ltr">0x1003:01..04</code> היסטוריה (0 ב-<code className="font-mono" dir="ltr">:00</code> מאפס)
+          </span>
+          <span>
+            <code className="font-mono font-semibold text-blue-700 dark:text-blue-400" dir="ltr">0x2FFF:00 = 0x64747372</code> איפוס / Bootloader
+          </span>
+        </div>
       </section>
+
+      {/* Official Appendix A: Bi-color Status LED Table */}
+      {doc.statusLedTable && doc.statusLedTable.length > 0 && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                אבחון לפי נורית הסטטוס הדו-צבעית (Appendix A, עמ׳ 27–28)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                במקרה של התנגשות בין ירוק לאדום — הנורית מאירה באדום. קצב: F = 10Hz · B = 2.5Hz · 1F–4F = הבזקים + השהיית 1s.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 px-4 font-medium">צבע ודפוס הבהוב</th>
+                  <th className="py-2 px-4 font-medium">מצב CiA 301</th>
+                  <th className="py-2 px-4 font-medium">משמעות</th>
+                  <th className="py-2 px-4 font-medium">פעולה מומלצת</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {doc.statusLedTable.map((led) => (
+                  <tr key={led.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-2 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            led.color === 'green'
+                              ? 'bg-emerald-500'
+                              : led.color === 'red'
+                              ? 'bg-red-500'
+                              : 'bg-gradient-to-l from-emerald-500 to-red-500'
+                          }`}
+                        />
+                        {led.pattern}
+                      </span>
+                    </td>
+                    <td className="py-2 px-4 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
+                      {led.state}
+                    </td>
+                    <td className="py-2 px-4 text-slate-700 dark:text-slate-300">{led.meaning}</td>
+                    <td className="py-2 px-4 text-slate-600 dark:text-slate-400">{led.action}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Section 2: Fault Flag Bench Tracker */}
       <section className="space-y-3">

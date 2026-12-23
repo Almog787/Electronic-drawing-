@@ -680,6 +680,67 @@ export default function SpecsBomView({ doc, onJumpToSheet, onUpdateDoc }: SpecsB
         </div>
       </section>
 
+      {/* Official Equivalent I/O Circuits & Protection Rules (Manual V7 p. 11, 19–25) */}
+      {((doc.equivalentCircuits && doc.equivalentCircuits.length > 0) ||
+        (doc.protectionNotes && doc.protectionNotes.length > 0)) && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              מעגלים שקולים לכניסות/יציאות וכללי הגנה ואיפוס (User Manual V7, עמ׳ 19–25)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              ערכי נגדים, קבלים וספי לוגיקה מתוך הסכימות השקולות הרשמיות של SMi22 CANopen.
+            </p>
+          </div>
+
+          {doc.equivalentCircuits && doc.equivalentCircuits.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2.5 px-4 font-medium">סוג ערוץ</th>
+                    <th className="py-2.5 px-4 font-medium">עכבה</th>
+                    <th className="py-2.5 px-4 font-medium">סף Low</th>
+                    <th className="py-2.5 px-4 font-medium">סף High</th>
+                    <th className="py-2.5 px-4 font-medium">מבנה המעגל הפנימי</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {doc.equivalentCircuits.map((eq) => (
+                    <tr key={eq.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {eq.name}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
+                        {eq.impedance}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
+                        {eq.lowThreshold}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-blue-700 dark:text-blue-400 whitespace-nowrap" dir="ltr">
+                        {eq.highThreshold}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{eq.topology}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {doc.protectionNotes && doc.protectionNotes.length > 0 && (
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                דרישות EMC, הארקה, פריקת קבלים ואיפוס שגיאות:
+              </div>
+              {doc.protectionNotes.map((note, idx) => (
+                <div key={idx}>• {note}</div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Filterable & Editable BOM Table */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
