@@ -7,6 +7,7 @@ import {
   Download,
   FileJson,
   FileText,
+  Gauge,
   ListChecks,
   MapPin,
   RotateCcw,
@@ -30,6 +31,8 @@ interface PcbDiagnosticsDrawerProps {
   onChangeRevision: (rev: DiagnosticBoardRevision) => void;
   selectedHotspotId: string | null;
   onSelectHotspot: (hotspot: DiagnosticHotspot) => void;
+  selectedProbePairIdx: number;
+  onSelectProbePair: (idx: number) => void;
   results: DiagnosticResultsMap;
   onUpdateStatus: (hotspotId: string, status: DiagnosticResultStatus) => void;
   onUpdateNote: (hotspotId: string, note: string) => void;
@@ -55,6 +58,8 @@ export default function PcbDiagnosticsDrawer({
   onChangeRevision,
   selectedHotspotId,
   onSelectHotspot,
+  selectedProbePairIdx,
+  onSelectProbePair,
   results,
   onUpdateStatus,
   onUpdateNote,
@@ -62,12 +67,15 @@ export default function PcbDiagnosticsDrawer({
   visibleHotspotIds,
   onJumpToSheet,
 }: PcbDiagnosticsDrawerProps) {
-  const [tab, setTab] = useState<'flow' | 'probe'>('flow');
+  const [tab, setTab] = useState<'flow' | 'probe'>('probe');
   const [confirmReset, setConfirmReset] = useState(false);
 
   const activeHotspot =
     DIAGNOSTIC_HOTSPOTS.find((h) => h.id === selectedHotspotId) || DIAGNOSTIC_HOTSPOTS[0];
   const activeEntry = results[activeHotspot.id] || { status: 'untested' as DiagnosticResultStatus, note: '' };
+  const probePairs = activeHotspot.flukeProbes || [];
+  const safePairIdx = probePairs.length > 0 ? Math.min(selectedProbePairIdx, probePairs.length - 1) : 0;
+  const activePair = probePairs[safePairIdx] || null;
 
   const counts = DIAGNOSTIC_HOTSPOTS.reduce(
     (acc, h) => {
@@ -293,11 +301,114 @@ export default function PcbDiagnosticsDrawer({
               </div>
             </div>
 
+            {/* Interactive 3D Fluke Multimeter Probe Guide */}
+            {activePair && (
+              <div className="rounded-lg border-2 border-amber-400/70 dark:border-amber-600/70 bg-amber-50/40 dark:bg-amber-950/20 p-3 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                    <Gauge className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>איפה לגעת עם ה-Fluke (ב-3D)</span>
+                  </div>
+                  <span
+                    className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-mono text-[10px] font-bold shrink-0"
+                    dir="ltr"
+                  >
+                    {activePair.dialMode}
+                  </span>
+                </div>
+
+                {/* Selectable measurement pair pills when multiple tests exist */}
+                {probePairs.length > 1 && (
+                  <div className="flex flex-wrap gap-1">
+                    {probePairs.map((pair, idx) => {
+                      const isCurr = idx === safePairIdx;
+                      return (
+                        <button
+                          key={pair.id}
+                          type="button"
+                          onClick={() => onSelectProbePair(idx)}
+                          className={`px-2 py-1 rounded border text-[10px] font-medium transition-colors text-right ${
+                            isCurr
+                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-500'
+                          }`}
+                        >
+                          {pair.labelHe}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                  <span className="font-semibold">בורר חוגת המולטימטר: </span>
+                  <span className="font-bold text-amber-800 dark:text-amber-300">{activePair.dialLabelHe}</span>
+                </div>
+
+                {/* Color-coded RED (+) & BLACK (COM) Probe Touch Boxes */}
+                <div className="space-y-1.5">
+                  <div className="p-2 rounded-md border border-red-300 dark:border-red-800 bg-red-50/90 dark:bg-red-950/50 flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      +
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-red-900 dark:text-red-200 flex items-center gap-1.5">
+                        <span>פרוב אדום (+)</span>
+                        <span className="font-mono text-[10px] px-1 rounded bg-red-200/80 dark:bg-red-900/80 text-red-950 dark:text-red-100" dir="ltr">
+                          {activePair.red.shortTag}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-red-800 dark:text-red-300 leading-snug mt-0.5">
+                        {activePair.red.touchHe}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-2 rounded-md border border-slate-400 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/90 flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-slate-900 dark:bg-slate-950 text-sky-300 border border-sky-400/70 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      −
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                        <span>פרוב שחור (COM)</span>
+                        <span className="font-mono text-[10px] px-1 rounded bg-slate-300/80 dark:bg-slate-700 text-slate-900 dark:text-slate-100" dir="ltr">
+                          {activePair.black.shortTag}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug mt-0.5">
+                        {activePair.black.touchHe}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Expected vs Fault Readout */}
+                <div className="grid grid-cols-1 gap-1.5 pt-0.5">
+                  <div className="px-2 py-1.5 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50/90 dark:bg-emerald-950/50 text-[11px] text-emerald-900 dark:text-emerald-200">
+                    <strong>קריאה תקינה: </strong>
+                    <span className="font-mono font-bold" dir="ltr">{activePair.expectedRead}</span>
+                  </div>
+                  {activePair.faultRead && (
+                    <div className="px-2 py-1.5 rounded border border-red-200 dark:border-red-900 bg-red-50/90 dark:bg-red-950/50 text-[11px] text-red-900 dark:text-red-200">
+                      <strong>סימן תקלה: </strong>
+                      <span>{activePair.faultRead}</span>
+                    </div>
+                  )}
+                </div>
+
+                {activePair.swapNoteHe && (
+                  <p className="text-[10px] text-amber-900 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/30 rounded px-2 py-1 leading-snug">
+                    <strong>טיפ מדידה: </strong>{activePair.swapNoteHe}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Probe Guide */}
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2.5 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                 <Wrench className="w-3.5 h-3.5 text-blue-600" />
-                <span>ציוד ומיקום פרובים</span>
+                <span>ציוד והנחיות כלליות</span>
               </div>
               <div className="p-2 rounded bg-slate-50 dark:bg-slate-800/70 text-[11px] text-slate-700 dark:text-slate-200">
                 <span className="font-semibold">ציוד נדרש: </span>

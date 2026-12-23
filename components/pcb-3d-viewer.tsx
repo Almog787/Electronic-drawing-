@@ -38,6 +38,7 @@ import {
   type DiagnosticHotspot,
   type DiagnosticResultStatus,
   type DiagnosticResultsMap,
+  type FlukeProbePair,
 } from '@/lib/pcb-diagnostics';
 import PcbDiagnosticsDrawer from './pcb-diagnostics-drawer';
 
@@ -1345,6 +1346,7 @@ export default function Pcb3dViewer({
   const [boardRevision, setBoardRevision] = useState<DiagnosticBoardRevision>('I144-03H3');
   const [diagResults, setDiagResults] = useState<DiagnosticResultsMap>({});
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>('P01');
+  const [selectedProbePairIdx, setSelectedProbePairIdx] = useState<number>(0);
 
   const [selectedPartId, setSelectedPartId] = useState<string | null>('u-mcu');
   const [hoverInfo, setHoverInfo] = useState<{ label: string; designator: string } | null>(null);
@@ -1442,7 +1444,7 @@ export default function Pcb3dViewer({
     setCameraPreset: (id: CameraPresetId) => void;
     flipToSide: (side: 'controller' | 'power') => void;
     focusPart: (part: PcbPartSpec) => void;
-    focusHotspot: (h: DiagnosticHotspot) => void;
+    focusHotspot: (h: DiagnosticHotspot, pairIdx?: number) => void;
     setExplodeTarget: (val: number) => void;
     setThermalVisible: (v: boolean) => void;
     setStatusRingsVisible: (v: boolean) => void;
@@ -1453,6 +1455,7 @@ export default function Pcb3dViewer({
       active: boolean;
       visibleIds: Set<string>;
       selectedId: string | null;
+      probePairIdx: number;
       results: DiagnosticResultsMap;
     }) => void;
   } | null>(null);
@@ -1915,12 +1918,219 @@ export default function Pcb3dViewer({
         });
       }
 
+      // Build 3D Fluke Multimeter Probes (RED + & BLACK COM) + Contact Rings + Arch + Value Badge
+      const makeTipSpriteTex = (prefix: string, tag: string, bg: string, border: string): THREE.CanvasTexture => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 72;
+        const cx = c.getContext('2d')!;
+        cx.fillStyle = bg;
+        cx.beginPath();
+        cx.roundRect(6, 6, 244, 60, 14);
+        cx.fill();
+        cx.strokeStyle = border;
+        cx.lineWidth = 4;
+        cx.stroke();
+        cx.fillStyle = '#ffffff';
+        cx.font = 'bold 26px monospace';
+        cx.textAlign = 'center';
+        cx.textBaseline = 'middle';
+        cx.fillText(`${prefix} ${tag}`, 128, 37);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      };
+
+      const makeDialSpriteTex = (mode: string, reading: string): THREE.CanvasTexture => {
+        const c = document.createElement('canvas');
+        c.width = 360;
+        c.height = 84;
+        const cx = c.getContext('2d')!;
+        cx.fillStyle = '#0f172a';
+        cx.beginPath();
+        cx.roundRect(6, 6, 348, 72, 16);
+        cx.fill();
+        cx.strokeStyle = '#f59e0b';
+        cx.lineWidth = 4;
+        cx.stroke();
+        cx.fillStyle = '#fbbf24';
+        cx.font = 'bold 22px monospace';
+        cx.textAlign = 'center';
+        cx.textBaseline = 'middle';
+        cx.fillText(mode, 180, 28);
+        cx.fillStyle = '#e2e8f0';
+        cx.font = 'bold 21px sans-serif';
+        cx.fillText(reading.slice(0, 26), 180, 56);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      };
+
+      const buildFlukeProbeMesh = (bodyHex: number, accentHex: number): THREE.Group => {
+        const pg = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.42, metalness: 0.08 });
+        const gripMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.55, metalness: 0.05 });
+
+        // Sharp stainless needle pointing straight into (0, 0, 0) along +Y handle
+        const needle = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.34, 14), shared.metalMat);
+        needle.rotation.x = Math.PI;
+        needle.position.y = 0.17;
+        pg.add(needle);
+
+        // Steel shaft
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.03, 0.3, 12), shared.metalMat);
+        shaft.position.y = 0.48;
+        pg.add(shaft);
+
+        // Tapered insulated collar
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.05, 0.24, 16), bodyMat);
+        collar.position.y = 0.72;
+        pg.add(collar);
+
+        // Fluke safety finger guard flange
+        const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.06, 20), gripMat);
+        guard.position.y = 0.87;
+        pg.add(guard);
+
+        // Ergonomic handle barrel
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.105, 0.96, 18), bodyMat);
+        handle.position.y = 1.38;
+        handle.castShadow = true;
+        pg.add(handle);
+
+        // Top boot / strain relief
+        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.075, 0.28, 12), gripMat);
+        boot.position.y = 1.98;
+        pg.add(boot);
+
+        return pg;
+      };
+
+      const flukeGroup = new THREE.Group();
+      flukeGroup.visible = false;
+      diagGroup.add(flukeGroup);
+
+      const redProbeAnchor = new THREE.Group();
+      const redProbeModel = buildFlukeProbeMesh(0xdc2626, 0x991b1b);
+      redProbeAnchor.add(redProbeModel);
+      const redRingMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const redRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.17, 28), redRingMat);
+      redRing.rotation.x = -Math.PI / 2;
+      redProbeAnchor.add(redRing);
+      const redTipSpriteMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false });
+      const redTipSprite = new THREE.Sprite(redTipSpriteMat);
+      redTipSprite.scale.set(0.88, 0.25, 1);
+      redTipSprite.renderOrder = 30;
+      redProbeAnchor.add(redTipSprite);
+      flukeGroup.add(redProbeAnchor);
+
+      const blkProbeAnchor = new THREE.Group();
+      const blkProbeModel = buildFlukeProbeMesh(0x1e293b, 0x38bdf8);
+      blkProbeAnchor.add(blkProbeModel);
+      const blkRingMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const blkRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.17, 28), blkRingMat);
+      blkRing.rotation.x = -Math.PI / 2;
+      blkProbeAnchor.add(blkRing);
+      const blkTipSpriteMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false });
+      const blkTipSprite = new THREE.Sprite(blkTipSpriteMat);
+      blkTipSprite.scale.set(0.88, 0.25, 1);
+      blkTipSprite.renderOrder = 30;
+      blkProbeAnchor.add(blkTipSprite);
+      flukeGroup.add(blkProbeAnchor);
+
+      // Connecting arch line between RED & BLACK tips
+      const archGeo = new THREE.BufferGeometry();
+      archGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(25 * 3), 3));
+      const archMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.92 });
+      const archLine = new THREE.Line(archGeo, archMat);
+      archLine.renderOrder = 25;
+      flukeGroup.add(archLine);
+
+      const dialSpriteMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false });
+      const dialSprite = new THREE.Sprite(dialSpriteMat);
+      dialSprite.scale.set(1.42, 0.34, 1);
+      dialSprite.renderOrder = 32;
+      flukeGroup.add(dialSprite);
+
+      let activeRedTex: THREE.CanvasTexture | null = null;
+      let activeBlkTex: THREE.CanvasTexture | null = null;
+      let activeDialTex: THREE.CanvasTexture | null = null;
+      let lastProbeKey = '';
+
+      const redTipGoal = new THREE.Vector3();
+      const blkTipGoal = new THREE.Vector3();
+      const redTipCur = new THREE.Vector3();
+      const blkTipCur = new THREE.Vector3();
+      let probeMoving = false;
+      let probeDirY = 1;
+
+      const updateFlukeArch = (pRed: THREE.Vector3, pBlk: THREE.Vector3, dirY: number) => {
+        const mid = new THREE.Vector3().addVectors(pRed, pBlk).multiplyScalar(0.5);
+        const span = pRed.distanceTo(pBlk);
+        const lift = dirY * (0.48 + Math.min(span * 0.24, 0.85));
+        mid.y += lift;
+
+        const posArr = (archGeo.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+        const segs = 24;
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const u = 1 - t;
+          const x = u * u * pRed.x + 2 * u * t * mid.x + t * t * pBlk.x;
+          const y = u * u * pRed.y + 2 * u * t * mid.y + t * t * pBlk.y;
+          const z = u * u * pRed.z + 2 * u * t * mid.z + t * t * pBlk.z;
+          posArr[i * 3] = x;
+          posArr[i * 3 + 1] = y;
+          posArr[i * 3 + 2] = z;
+        }
+        archGeo.getAttribute('position').needsUpdate = true;
+        dialSprite.position.set(mid.x, mid.y + dirY * 0.16, mid.z);
+      };
+
+      const orientProbeOutward = (
+        model: THREE.Group,
+        from: THREE.Vector3,
+        other: THREE.Vector3,
+        dirY: number
+      ) => {
+        let dx = from.x - other.x;
+        let dz = from.z - other.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.01) {
+          dx = 1;
+          dz = 0;
+        } else {
+          dx /= len;
+          dz /= len;
+        }
+        const tiltRad = 0.56; // ~32 deg outward tilt so tips never obscure pads
+        const targetDir = new THREE.Vector3(
+          dx * Math.sin(tiltRad),
+          dirY * Math.cos(tiltRad),
+          dz * Math.sin(tiltRad)
+        ).normalize();
+        const upAxis = new THREE.Vector3(0, 1, 0);
+        model.quaternion.setFromUnitVectors(upAxis, targetDir);
+      };
+
       let activeHighlightId: string | null = 'u-mcu';
       let statusRingsVisible = false;
       let faultHighlightsVisible = true;
       let diagnosticsActive = false;
       let activeDiagVisibleIds = new Set<string>(DIAGNOSTIC_HOTSPOTS.map((x) => x.id));
       let activeDiagSelectedId: string | null = 'P01';
+      let activeProbePairIdx = 0;
       let activeDiagResults: DiagnosticResultsMap = {};
 
       const applyBoardDimming = (dim: boolean) => {
@@ -1981,6 +2191,64 @@ export default function Pcb3dViewer({
           ent.haloMat.opacity = ent.isSelected ? 0.92 : 0.55;
           const s = ent.isSelected ? 1.24 : 1.0;
           ent.sprite.scale.set(0.66 * s, 0.33 * s, 1);
+        }
+
+        // Sync 3D Fluke Multimeter Probes onto active hotspot measurement pair
+        const selEntry = activeDiagSelectedId ? hotspotEntries.get(activeDiagSelectedId) : null;
+        const pairList: FlukeProbePair[] = selEntry?.spec.flukeProbes || [];
+        const safeIdx = pairList.length > 0 ? Math.min(activeProbePairIdx, pairList.length - 1) : 0;
+        const activePair = pairList[safeIdx] || null;
+
+        if (diagnosticsActive && selEntry && activePair && selEntry.root.visible) {
+          flukeGroup.visible = true;
+          const dirY = selEntry.spec.side === 'controller' ? 1 : -1;
+          probeDirY = dirY;
+          const surfY = dirY * (PCB_BOARD_T / 2);
+
+          redTipGoal.set(activePair.red.x, surfY + dirY * (activePair.red.yOffset ?? 0.05), activePair.red.z);
+          blkTipGoal.set(activePair.black.x, surfY + dirY * (activePair.black.yOffset ?? 0.05), activePair.black.z);
+
+          const key = `${selEntry.spec.id}:${activePair.id}`;
+          if (key !== lastProbeKey) {
+            const firstSnap = lastProbeKey === '';
+            lastProbeKey = key;
+
+            if (activeRedTex) activeRedTex.dispose();
+            activeRedTex = makeTipSpriteTex('+', activePair.red.shortTag, '#b91c1c', '#fecaca');
+            redTipSpriteMat.map = activeRedTex;
+            redTipSpriteMat.needsUpdate = true;
+
+            if (activeBlkTex) activeBlkTex.dispose();
+            activeBlkTex = makeTipSpriteTex('COM', activePair.black.shortTag, '#0f172a', '#38bdf8');
+            blkTipSpriteMat.map = activeBlkTex;
+            blkTipSpriteMat.needsUpdate = true;
+
+            if (activeDialTex) activeDialTex.dispose();
+            activeDialTex = makeDialSpriteTex(activePair.dialMode, activePair.expectedRead);
+            dialSpriteMat.map = activeDialTex;
+            dialSpriteMat.needsUpdate = true;
+
+            orientProbeOutward(redProbeModel, redTipGoal, blkTipGoal, dirY);
+            orientProbeOutward(blkProbeModel, blkTipGoal, redTipGoal, dirY);
+            redRing.position.y = dirY * 0.015;
+            blkRing.position.y = dirY * 0.015;
+            redTipSprite.position.set(0, dirY * 1.15, 0);
+            blkTipSprite.position.set(0, dirY * 1.15, 0);
+
+            if (firstSnap || isSoftwareGl) {
+              redTipCur.copy(redTipGoal);
+              blkTipCur.copy(blkTipGoal);
+              redProbeAnchor.position.copy(redTipCur);
+              blkProbeAnchor.position.copy(blkTipCur);
+              updateFlukeArch(redTipCur, blkTipCur, dirY);
+              probeMoving = false;
+            } else {
+              probeMoving = true;
+            }
+          }
+        } else {
+          flukeGroup.visible = false;
+          probeMoving = false;
         }
       };
       syncHighlightAndRings();
@@ -2050,7 +2318,29 @@ export default function Pcb3dViewer({
           keepGoing = true;
         }
 
-        // Gentle pulsing halo animation on hardware WebGL while in Diagnostics mode
+        if (probeMoving && flukeGroup.visible) {
+          redTipCur.x = THREE.MathUtils.damp(redTipCur.x, redTipGoal.x, 10, dt);
+          redTipCur.y = THREE.MathUtils.damp(redTipCur.y, redTipGoal.y, 10, dt);
+          redTipCur.z = THREE.MathUtils.damp(redTipCur.z, redTipGoal.z, 10, dt);
+          blkTipCur.x = THREE.MathUtils.damp(blkTipCur.x, blkTipGoal.x, 10, dt);
+          blkTipCur.y = THREE.MathUtils.damp(blkTipCur.y, blkTipGoal.y, 10, dt);
+          blkTipCur.z = THREE.MathUtils.damp(blkTipCur.z, blkTipGoal.z, 10, dt);
+          redProbeAnchor.position.copy(redTipCur);
+          blkProbeAnchor.position.copy(blkTipCur);
+          updateFlukeArch(redTipCur, blkTipCur, probeDirY);
+          if (redTipCur.distanceTo(redTipGoal) < 0.012 && blkTipCur.distanceTo(blkTipGoal) < 0.012) {
+            redTipCur.copy(redTipGoal);
+            blkTipCur.copy(blkTipGoal);
+            redProbeAnchor.position.copy(redTipCur);
+            blkProbeAnchor.position.copy(blkTipCur);
+            updateFlukeArch(redTipCur, blkTipCur, probeDirY);
+            probeMoving = false;
+          } else {
+            keepGoing = true;
+          }
+        }
+
+        // Gentle pulsing halo & probe contact-ring animation on hardware WebGL while in Diagnostics mode
         if (diagnosticsActive && !isSoftwareGl) {
           const t = now * 0.004;
           for (const ent of hotspotEntries.values()) {
@@ -2059,6 +2349,14 @@ export default function Pcb3dViewer({
             const sc = ent.isSelected ? 1.15 + wave * 0.45 : 0.92 + wave * 0.25;
             ent.halo.scale.set(sc, sc, 1);
             ent.haloMat.opacity = ent.isSelected ? 0.5 + wave * 0.45 : 0.3 + wave * 0.32;
+          }
+          if (flukeGroup.visible) {
+            const pWave = 0.5 + 0.5 * Math.sin(t * 1.45);
+            const rSc = 0.95 + pWave * 0.38;
+            redRing.scale.set(rSc, rSc, 1);
+            blkRing.scale.set(rSc, rSc, 1);
+            redRingMat.opacity = 0.55 + pWave * 0.45;
+            blkRingMat.opacity = 0.55 + pWave * 0.45;
           }
           keepGoing = true;
         }
@@ -2145,11 +2443,13 @@ export default function Pcb3dViewer({
         const hHit = pickHotspotAt(e.clientX, e.clientY);
         if (hHit) {
           setSelectedHotspotId(hHit.id);
+          setSelectedProbePairIdx(0);
           setBoardSide(hHit.side);
           activeDiagSelectedId = hHit.id;
+          activeProbePairIdx = 0;
           const dirY = hHit.side === 'controller' ? 1 : -1;
-          camGoalTarget.set(hHit.x, dirY * 0.25, hHit.z);
-          camGoalPos.set(hHit.x + 1.0, dirY * 4.2, hHit.z + (hHit.z < 0 ? -2.6 : 2.6));
+          camGoalTarget.set(hHit.x, dirY * 0.3, hHit.z);
+          camGoalPos.set(hHit.x + 1.1, dirY * 4.1, hHit.z + (hHit.z < 0 ? -2.7 : 2.7));
           isTransitioning = true;
           syncHighlightAndRings();
           requestRender();
@@ -2222,10 +2522,19 @@ export default function Pcb3dViewer({
           isTransitioning = true;
           requestRender();
         },
-        focusHotspot: (h) => {
+        focusHotspot: (h, pairIdx = 0) => {
           const dirY = h.side === 'controller' ? 1 : -1;
-          camGoalTarget.set(h.x, dirY * 0.25, h.z);
-          camGoalPos.set(h.x + 0.9, dirY * 4.2, h.z + (h.z < 0 ? -2.6 : 2.6));
+          const pair = h.flukeProbes?.[pairIdx] || h.flukeProbes?.[0];
+          const tx = pair ? (pair.red.x + pair.black.x) / 2 : h.x;
+          const tz = pair ? (pair.red.z + pair.black.z) / 2 : h.z;
+          const span = pair ? Math.hypot(pair.red.x - pair.black.x, pair.red.z - pair.black.z) : 0;
+          const distScale = Math.max(1, Math.min(1.8, 0.9 + span * 0.28));
+          camGoalTarget.set(tx, dirY * 0.32, tz);
+          camGoalPos.set(
+            tx + 1.0 * distScale,
+            dirY * 3.8 * distScale,
+            tz + (tz < 0 ? -2.5 : 2.5) * distScale
+          );
           isTransitioning = true;
           requestRender();
         },
@@ -2259,10 +2568,11 @@ export default function Pcb3dViewer({
           floorMat.color.setHex(dark ? 0x0f1623 : 0xdce3ec);
           requestRender();
         },
-        syncDiagnostics: ({ active, visibleIds, selectedId, results }) => {
+        syncDiagnostics: ({ active, visibleIds, selectedId, probePairIdx, results }) => {
           diagnosticsActive = active;
           activeDiagVisibleIds = visibleIds;
           activeDiagSelectedId = selectedId;
+          activeProbePairIdx = probePairIdx;
           activeDiagResults = results;
           syncHighlightAndRings();
           requestRender();
@@ -2284,13 +2594,17 @@ export default function Pcb3dViewer({
         const disposedGeos = new Set<THREE.BufferGeometry>();
         const disposedMats = new Set<THREE.Material>();
         scene.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
-              disposedGeos.add(mesh.geometry);
-              mesh.geometry.dispose();
+          const anyObj = obj as THREE.Mesh | THREE.Line | THREE.Sprite;
+          if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
+            const geom = (anyObj as THREE.Mesh | THREE.Line).geometry;
+            if (geom && !disposedGeos.has(geom)) {
+              disposedGeos.add(geom);
+              geom.dispose();
             }
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          }
+          if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite) {
+            const rawMat = anyObj.material;
+            const mats = Array.isArray(rawMat) ? rawMat : [rawMat];
             for (const m of mats) {
               if (m && !disposedMats.has(m)) {
                 disposedMats.add(m);
@@ -2299,6 +2613,9 @@ export default function Pcb3dViewer({
             }
           }
         });
+        if (activeRedTex) activeRedTex.dispose();
+        if (activeBlkTex) activeBlkTex.dispose();
+        if (activeDialTex) activeDialTex.dispose();
         for (const t of extraTextures) t.dispose();
         ctrlTex.dispose();
         powerTex.dispose();
@@ -2342,9 +2659,10 @@ export default function Pcb3dViewer({
       active: viewMode === 'diagnostics',
       visibleIds: visibleHotspotIds,
       selectedId: selectedHotspotId,
+      probePairIdx: selectedProbePairIdx,
       results: diagResults,
     });
-  }, [viewMode, visibleHotspotIds, selectedHotspotId, diagResults]);
+  }, [viewMode, visibleHotspotIds, selectedHotspotId, selectedProbePairIdx, diagResults]);
 
   const handlePresetClick = (id: CameraPresetId) => {
     setPreset(id);
@@ -2362,9 +2680,17 @@ export default function Pcb3dViewer({
 
   const handleSelectHotspot = (hotspot: DiagnosticHotspot) => {
     setSelectedHotspotId(hotspot.id);
+    setSelectedProbePairIdx(0);
     setBoardSide(hotspot.side);
     setPreset(hotspot.side);
-    sceneCtrlRef.current?.focusHotspot(hotspot);
+    sceneCtrlRef.current?.focusHotspot(hotspot, 0);
+  };
+
+  const handleSelectProbePair = (idx: number) => {
+    setSelectedProbePairIdx(idx);
+    const target = DIAGNOSTIC_HOTSPOTS.find((h) => h.id === selectedHotspotId) || DIAGNOSTIC_HOTSPOTS[0];
+    setBoardSide(target.side);
+    sceneCtrlRef.current?.focusHotspot(target, idx);
   };
 
   const handleToggleViewMode = (mode: 'hardware' | 'diagnostics') => {
@@ -2372,9 +2698,16 @@ export default function Pcb3dViewer({
     if (mode === 'diagnostics') {
       const target = DIAGNOSTIC_HOTSPOTS.find((h) => h.id === selectedHotspotId) || DIAGNOSTIC_HOTSPOTS[0];
       setBoardSide(target.side);
-      sceneCtrlRef.current?.focusHotspot(target);
+      sceneCtrlRef.current?.focusHotspot(target, selectedProbePairIdx);
     }
   };
+
+  const activeDiagHotspot = useMemo(
+    () => DIAGNOSTIC_HOTSPOTS.find((h) => h.id === selectedHotspotId) || DIAGNOSTIC_HOTSPOTS[0],
+    [selectedHotspotId]
+  );
+  const activeDiagPair =
+    activeDiagHotspot.flukeProbes?.[Math.min(selectedProbePairIdx, Math.max(0, (activeDiagHotspot.flukeProbes?.length || 1) - 1))] || null;
 
   return (
     <div className="space-y-3">
@@ -2498,6 +2831,33 @@ export default function Pcb3dViewer({
               </span>
               <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
               <span className="text-slate-800 dark:text-slate-200">{hoverInfo.label}</span>
+            </div>
+          )}
+
+          {/* Compact Fluke Probe Legend Strip (Diagnostics Mode, no backdrop-blur) */}
+          {viewMode === 'diagnostics' && activeDiagPair && !webglError && (
+            <div className="absolute top-3 right-3 max-w-[calc(100%-24px)] rounded-lg border border-amber-400/80 dark:border-amber-600/80 bg-white dark:bg-slate-900 px-3 py-2 shadow-md text-[11px] space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-bold text-slate-900 dark:text-white" dir="ltr">
+                  {activeDiagHotspot.id}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-mono text-[10px] font-bold" dir="ltr">
+                  {activeDiagPair.dialMode}
+                </span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400 font-mono" dir="ltr">
+                  {activeDiagPair.expectedRead}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 text-[10px]">
+                <span className="flex items-center gap-1 text-red-700 dark:text-red-300 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
+                  + אדום: <strong className="font-mono" dir="ltr">{activeDiagPair.red.shortTag}</strong>
+                </span>
+                <span className="flex items-center gap-1 text-slate-800 dark:text-slate-200 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-900 border border-sky-400 inline-block" />
+                  COM שחור: <strong className="font-mono" dir="ltr">{activeDiagPair.black.shortTag}</strong>
+                </span>
+              </div>
             </div>
           )}
 
@@ -2674,6 +3034,8 @@ export default function Pcb3dViewer({
             onChangeRevision={handleChangeRevision}
             selectedHotspotId={selectedHotspotId}
             onSelectHotspot={handleSelectHotspot}
+            selectedProbePairIdx={selectedProbePairIdx}
+            onSelectProbePair={handleSelectProbePair}
             results={diagResults}
             onUpdateStatus={handleUpdateDiagStatus}
             onUpdateNote={handleUpdateDiagNote}

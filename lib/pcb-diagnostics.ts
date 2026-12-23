@@ -19,6 +19,28 @@ export type DiagnosticFilterId =
   | 'power_off'
   | 'power_limited';
 
+export type FlukeDialMode = 'Ω' | 'Continuity' | 'Diode' | 'V DC' | 'USB / Scope';
+
+export interface FlukeProbePoint {
+  x: number;
+  z: number;
+  yOffset?: number;
+  touchHe: string;
+  shortTag: string;
+}
+
+export interface FlukeProbePair {
+  id: string;
+  labelHe: string;
+  dialMode: FlukeDialMode;
+  dialLabelHe: string;
+  red: FlukeProbePoint;
+  black: FlukeProbePoint;
+  expectedRead: string;
+  faultRead?: string;
+  swapNoteHe?: string;
+}
+
 export interface DiagnosticHotspot {
   id: string;
   side: PcbSide;
@@ -47,6 +69,8 @@ export interface DiagnosticHotspot {
   partIds: string[];
   /** Guided flow step number (1..5) */
   step: 1 | 2 | 3 | 4 | 5;
+  /** Exact physical 3D Fluke probe touch pairs */
+  flukeProbes: FlukeProbePair[];
 }
 
 export interface DiagnosticStepMeta {
@@ -175,6 +199,29 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'SHUNT_PLUS',
     partIds: ['pad-3', 'pad-4', 'pad-1'],
     step: 1,
+    flukeProbes: [
+      {
+        id: 'p01-3-1',
+        labelHe: '1: קצר 3 ↔ 1 (לאחר הסרת גשר)',
+        dialMode: 'Continuity',
+        dialLabelHe: 'רציפות / אום (Ω)',
+        red: { x: -3.98, z: 0.56, yOffset: 0.05, touchHe: 'פד 3 (0V / SHUNT)', shortTag: 'PAD 3' },
+        black: { x: -3.98, z: -1.32, yOffset: 0.05, touchHe: 'פד 1 (SHUNT+)', shortTag: 'PAD 1' },
+        expectedRead: 'OL / > 1 kΩ',
+        faultRead: '0.0–0.5 Ω (צפצוף!)',
+        swapNoteHe: 'חובה להסיר פיזית את הגשר השחור לפני המדידה.',
+      },
+      {
+        id: 'p01-2-3',
+        labelHe: '2: כניסת מתח 2 ↔ 3 (0V)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: -3.98, z: 1.46, yOffset: 0.05, touchHe: 'פד 2 (POWER_IN +)', shortTag: 'PAD 2' },
+        black: { x: -3.98, z: 0.56, yOffset: 0.05, touchHe: 'פד 3 (0V / GND)', shortTag: 'PAD 3' },
+        expectedRead: 'מטען קבלים (עולה ל-kΩ)',
+        faultRead: '< 5 Ω קבוע = קצר כניסה',
+      },
+    ],
   },
   {
     id: 'P02',
@@ -198,6 +245,30 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'POWER_IN',
     partIds: ['d-in-1', 'd-in-2'],
     step: 2,
+    flukeProbes: [
+      {
+        id: 'p02-b127',
+        labelHe: '1: דיודה B127 (אנודה ↔ קתודה)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -2.88, z: 0.28, yOffset: 0.08, touchHe: 'הצד בלי הפס (אנודה) ב-B127', shortTag: 'B127 A' },
+        black: { x: -3.48, z: 0.28, yOffset: 0.08, touchHe: 'הצד עם הפס הכסוף (קתודה) ב-B127', shortTag: 'B127 K' },
+        expectedRead: '0.20–0.70 V',
+        faultRead: '0.00–0.05 V בשני הכיוונים',
+        swapNoteHe: 'החלף בין האדום לשחור — בכיוון ההפוך חייב להראות OL.',
+      },
+      {
+        id: 'p02-b652',
+        labelHe: '2: דיודה B652 (TVS / הגנה)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -2.88, z: -0.22, yOffset: 0.08, touchHe: 'רגל ימנית (אנודה) ב-B652', shortTag: 'B652 A' },
+        black: { x: -3.48, z: -0.22, yOffset: 0.08, touchHe: 'רגל שמאלית עם פס (קתודה) ב-B652', shortTag: 'B652 K' },
+        expectedRead: '0.45–0.70 V (או OL ב-TVS דו-כיווני)',
+        faultRead: '0.00–0.05 V (קצר)',
+        swapNoteHe: 'אם TVS דו-כיווני — תקין לראות OL בשני הכיוונים.',
+      },
+    ],
   },
   {
     id: 'P03',
@@ -221,6 +292,39 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'DC_BUS',
     partIds: ['q-in-1', 'q-in-2'],
     step: 2,
+    flukeProbes: [
+      {
+        id: 'p03-q2-ds',
+        labelHe: '1: Q_IN2 — Drain ↔ Source',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -2.98, z: -0.74, yOffset: 0.05, touchHe: 'רגל ימנית (Source) ב-Q_IN2', shortTag: 'Q2 S' },
+        black: { x: -3.18, z: -1.18, yOffset: 0.06, touchHe: 'גב מתכת עליון (Drain / Tab) ב-Q_IN2', shortTag: 'Q2 D' },
+        expectedRead: '0.40–0.60 V (Body Diode)',
+        faultRead: '0.00–0.05 V (קצר D–S)',
+        swapNoteHe: 'הפוך פרובים: Drain(+) מול Source(−) אמור לתת OL.',
+      },
+      {
+        id: 'p03-q2-gs',
+        labelHe: '2: Q_IN2 — Gate ↔ Source',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: -3.38, z: -0.74, yOffset: 0.05, touchHe: 'רגל שמאלית (Gate) ב-Q_IN2', shortTag: 'Q2 G' },
+        black: { x: -2.98, z: -0.74, yOffset: 0.05, touchHe: 'רגל ימנית (Source) ב-Q_IN2', shortTag: 'Q2 S' },
+        expectedRead: '> 1 kΩ (שער מבודד)',
+        faultRead: '< 50 Ω (שער פרוץ)',
+      },
+      {
+        id: 'p03-q1-ds',
+        labelHe: '3: Q_IN1 — Drain ↔ Source',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -2.98, z: 1.38, yOffset: 0.05, touchHe: 'רגל ימנית (Source) ב-Q_IN1', shortTag: 'Q1 S' },
+        black: { x: -3.18, z: 0.94, yOffset: 0.06, touchHe: 'גב מתכת עליון (Drain / Tab) ב-Q_IN1', shortTag: 'Q1 D' },
+        expectedRead: '0.40–0.60 V',
+        faultRead: '0.00–0.05 V (קצר)',
+      },
+    ],
   },
   {
     id: 'P04',
@@ -244,6 +348,38 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'PHASE_B',
     partIds: ['q-vh', 'q-vl', 'q-bh', 'q-bl', 'q-nh', 'q-nl'],
     step: 2,
+    flukeProbes: [
+      {
+        id: 'p04-v-hi',
+        labelHe: '1: פאזה V ↔ פלוס (High-Side)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -3.62, z: 1.0, yOffset: 0.08, touchHe: 'פד פאזה V (חוט ירוק)', shortTag: 'PH V' },
+        black: { x: -3.98, z: 1.46, yOffset: 0.05, touchHe: 'פד 2 (POWER_IN +)', shortTag: 'PAD 2+' },
+        expectedRead: '0.45–0.55 V (סימטרי ל-B, N)',
+        faultRead: '< 0.05 V = MOSFET עליון שרוף',
+      },
+      {
+        id: 'p04-b-lo',
+        labelHe: '2: פאזה B ↔ מינוס (Low-Side)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -3.98, z: 0.56, yOffset: 0.05, touchHe: 'פד 3 (0V / GND)', shortTag: 'PAD 3-' },
+        black: { x: -3.62, z: 0.1, yOffset: 0.08, touchHe: 'פד פאזה B (חוט לבן)', shortTag: 'PH B' },
+        expectedRead: '0.45–0.55 V (סימטרי ל-V, N)',
+        faultRead: '< 0.05 V = MOSFET תחתון שרוף',
+      },
+      {
+        id: 'p04-n-lo',
+        labelHe: '3: פאזה N ↔ Tab (בדיקת Q_NL)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: -1.04, z: -0.62, yOffset: 0.05, touchHe: 'רגל ימנית (Source) ב-Q_NL', shortTag: 'Q_NL S' },
+        black: { x: -1.24, z: -1.06, yOffset: 0.06, touchHe: 'גב מתכת (Drain) ב-Q_NL', shortTag: 'Q_NL D' },
+        expectedRead: '0.45–0.55 V',
+        faultRead: '0.00–0.05 V (קצר)',
+      },
+    ],
   },
   {
     id: 'P05',
@@ -267,6 +403,38 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'ISENSE_ADC',
     partIds: ['r-sh-1', 'r-sh-2', 'r-sh-3', 'u-sh-1'],
     step: 2,
+    flukeProbes: [
+      {
+        id: 'p05-sh1',
+        labelHe: '1: רציפות שאנט 1 (WCL2726)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω) / רציפות',
+        red: { x: -0.34, z: 1.0, yOffset: 0.06, touchHe: 'קצה שמאלי של נגד הנחושת R_SH1', shortTag: 'SH1 L' },
+        black: { x: 0.22, z: 1.0, yOffset: 0.06, touchHe: 'קצה ימני של נגד הנחושת R_SH1', shortTag: 'SH1 R' },
+        expectedRead: '0.0–0.2 Ω (1 mΩ נומינלי)',
+        faultRead: 'OL = שאנט מנותק / שרוף',
+      },
+      {
+        id: 'p05-sh2',
+        labelHe: '2: רציפות שאנט 2 (אמצעי)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: -0.34, z: 0.0, yOffset: 0.06, touchHe: 'קצה שמאלי של R_SH2', shortTag: 'SH2 L' },
+        black: { x: 0.22, z: 0.0, yOffset: 0.06, touchHe: 'קצה ימני של R_SH2', shortTag: 'SH2 R' },
+        expectedRead: '0.0–0.2 Ω',
+        faultRead: 'OL = נתק (שגיאת 0x22A2)',
+      },
+      {
+        id: 'p05-mcp-vdd',
+        labelHe: '3: הזנת MCP6294 (קצר 3.3V ↔ GND)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: 0.44, z: 0.86, yOffset: 0.05, touchHe: 'פין VDD (פין 4) ב-MCP6294', shortTag: '6294 V+' },
+        black: { x: 0.68, z: 1.18, yOffset: 0.05, touchHe: 'פין VSS / GND (פין 11) ב-MCP6294', shortTag: '6294 GND' },
+        expectedRead: '> 1 kΩ (ללא קצר)',
+        faultRead: '< 10 Ω = מגבר שרת מקוצר',
+      },
+    ],
   },
   {
     id: 'P06',
@@ -290,6 +458,29 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'V12_BUCK',
     partIds: ['u-buck-lm5116', 'q-buck-1', 'q-buck-2'],
     step: 4,
+    flukeProbes: [
+      {
+        id: 'p06-qbuck-ds',
+        labelHe: '1: כבוי — FDMS86252L (D ↔ S)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦) [כבוי]',
+        red: { x: 0.41, z: -0.09, yOffset: 0.05, touchHe: 'פיני Source (1–3) ב-Q_BUCK1', shortTag: 'QB1 S' },
+        black: { x: 0.71, z: 0.37, yOffset: 0.05, touchHe: 'פיני Drain (5–8) ב-Q_BUCK1', shortTag: 'QB1 D' },
+        expectedRead: '0.45–0.65 V (ללא קצר)',
+        faultRead: '0.00–0.05 V (מתג Buck שרוף)',
+      },
+      {
+        id: 'p06-vin-gnd',
+        labelHe: '2: חי (24V/0.5A) — יציאת Buck (10–12V)',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 1.66, z: 0.56, yOffset: 0.06, touchHe: 'קבל מוצא/פין מסילת Buck ליד LM5116', shortTag: '12V+' },
+        black: { x: -3.98, z: 0.56, yOffset: 0.05, touchHe: 'פד 3 (0V / GND)', shortTag: 'GND' },
+        expectedRead: '10.0–12.5 V DC',
+        faultRead: '0 V או נפילת זרם (0x5400)',
+        swapNoteHe: 'חבר ספק מעבדה מוגבל זרם 24V / 0.5A בלבד!',
+      },
+    ],
   },
   {
     id: 'P07',
@@ -313,6 +504,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'VDD_3V3',
     partIds: ['u-ldo-pwr'],
     step: 4,
+    flukeProbes: [
+      {
+        id: 'p07-ohms',
+        labelHe: '1: כבוי — קצר 3.3V ↔ GND',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω) [כבוי]',
+        red: { x: 3.62, z: 0.8, yOffset: 0.05, touchHe: 'לשונית מתכת עליונה (Tab = Vout 3.3V) ב-LD33', shortTag: '3V3 TAB' },
+        black: { x: 3.46, z: 1.19, yOffset: 0.05, touchHe: 'רגל שמאלית (GND) ב-LD33 F848', shortTag: 'GND' },
+        expectedRead: '> 500 Ω (טעינת קבלים)',
+        faultRead: '< 10 Ω = קצר במסילת 3.3V',
+      },
+      {
+        id: 'p07-vdc',
+        labelHe: '2: חי (24V/0.5A) — מתח מוצא 3.3V',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 3.62, z: 1.19, yOffset: 0.05, touchHe: 'רגל אמצעית (Vout) ב-LD33 F848', shortTag: 'VOUT' },
+        black: { x: 3.46, z: 1.19, yOffset: 0.05, touchHe: 'רגל שמאלית (GND) ב-LD33 F848', shortTag: 'GND' },
+        expectedRead: '3.25–3.35 V DC',
+        faultRead: '0 V / < 2.8 V / התחממות',
+      },
+    ],
   },
   {
     id: 'P08',
@@ -336,6 +549,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'ENC_QEI',
     partIds: ['u-enc-as5047'],
     step: 5,
+    flukeProbes: [
+      {
+        id: 'p08-vdd',
+        labelHe: '1: חי — הזנת AS5047P (קבל C_EV)',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 1.56, z: -0.18, yOffset: 0.06, touchHe: 'צד VDD של קבל C_EV ליד האנקודר', shortTag: 'ENC V+' },
+        black: { x: 3.46, z: 1.19, yOffset: 0.05, touchHe: 'GND (רגל שמאלית ב-LD33 או פד 3)', shortTag: 'GND' },
+        expectedRead: '3.3 V או 5.0 V יציב',
+        faultRead: '0 V (שגיאת 0x7390)',
+      },
+      {
+        id: 'p08-spi',
+        labelHe: '2: אות SPI/ABI על נגד RSPI1',
+        dialMode: 'USB / Scope',
+        dialLabelHe: 'אוסילוסקופ / V DC ממוצע',
+        red: { x: 1.72, z: -0.02, yOffset: 0.06, touchHe: 'נגד RSPI1 ביציאת AS5047P', shortTag: 'SPI/A' },
+        black: { x: 3.46, z: 1.19, yOffset: 0.05, touchHe: 'GND_D (ייחוס)', shortTag: 'GND' },
+        expectedRead: 'פולסים נקיים 0–3.3V בסיבוב ידני',
+        faultRead: 'תקוע על 0V או 3.3V',
+      },
+    ],
   },
 
   // ======================= CONTROLLER SIDE (79513240-O) =======================
@@ -361,6 +596,19 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'POWER_IN',
     partIds: ['j-jst-1'],
     step: 1,
+    flukeProbes: [
+      {
+        id: 'c01-pin-gnd',
+        labelHe: '1: קצר פיני JST חרוך ↔ GND',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω) / רציפות',
+        red: { x: 1.14, z: 2.12, yOffset: 0.25, touchHe: 'פין 1–2 בתוך המחבר הלבן J_JST4 (איפה שיש פיח)', shortTag: 'JST P1' },
+        black: { x: 1.42, z: 2.12, yOffset: 0.25, touchHe: 'פין 4 (GND) בתוך J_JST4', shortTag: 'JST P4' },
+        expectedRead: 'OL / > 1 kΩ (אין פחם מוליך)',
+        faultRead: '< 50 Ω = זליגה/קצר דרך פיח',
+        swapNoteHe: 'נתק חוטים ונקה פיח באלכוהול איזופרופילי לפני חיבור מתח.',
+      },
+    ],
   },
   {
     id: 'C02',
@@ -384,6 +632,49 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'STO_1+',
     partIds: ['u-opto-1', 'u-opto-2', 'tvs-sto-1', 'tvs-sto-2'],
     step: 3,
+    flukeProbes: [
+      {
+        id: 'c02-opto1-led',
+        labelHe: '1: TLP293 #1 — LED כניסה (1–2)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: 2.28, z: -1.61, yOffset: 0.06, touchHe: 'רגל 1 (אנודת LED — נקודה) ב-TLP293 העליון', shortTag: 'OP1 P1' },
+        black: { x: 2.48, z: -1.61, yOffset: 0.06, touchHe: 'רגל 2 (קתודת LED) ב-TLP293 העליון', shortTag: 'OP1 P2' },
+        expectedRead: '1.00–1.30 V',
+        faultRead: '0.00 V (קצר) או OL (LED שרוף!)',
+        swapNoteHe: 'תקלה נפוצה מאוד! החלף פרובים — בכיוון ההפוך חייב להראות OL.',
+      },
+      {
+        id: 'c02-opto1-out',
+        labelHe: '2: TLP293 #1 — יציאה (3–4)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: 2.48, z: -1.23, yOffset: 0.06, touchHe: 'רגל 4 (Collector) ב-TLP293 העליון', shortTag: 'OP1 P4' },
+        black: { x: 2.28, z: -1.23, yOffset: 0.06, touchHe: 'רגל 3 (Emitter) ב-TLP293 העליון', shortTag: 'OP1 P3' },
+        expectedRead: 'OL במצב כבוי (ללא קצר)',
+        faultRead: '< 0.1 V = טרנזיסטור יציאה שרוף',
+      },
+      {
+        id: 'c02-opto2-led',
+        labelHe: '3: TLP293 #2 — LED כניסה (1–2)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: 2.28, z: -1.23, yOffset: 0.06, touchHe: 'רגל 1 (אנודה) ב-TLP293 השני', shortTag: 'OP2 P1' },
+        black: { x: 2.48, z: -1.23, yOffset: 0.06, touchHe: 'רגל 2 (קתודה) ב-TLP293 השני', shortTag: 'OP2 P2' },
+        expectedRead: '1.00–1.30 V',
+        faultRead: '0.00 V או OL (שגיאת 0xFF60)',
+      },
+      {
+        id: 'c02-tvs1',
+        labelHe: '4: TVS הגנת STO1 (ליד TLP293)',
+        dialMode: 'Diode',
+        dialLabelHe: 'מצב דיודה (↦)',
+        red: { x: 1.85, z: -1.46, yOffset: 0.07, touchHe: 'פד שמאלי ב-TVS_STO1', shortTag: 'TVS1 L' },
+        black: { x: 2.12, z: -1.46, yOffset: 0.07, touchHe: 'פד ימני ב-TVS_STO1', shortTag: 'TVS1 R' },
+        expectedRead: 'OL / 0.5–0.8 V חד-כיווני',
+        faultRead: '0.00–0.05 V = TVS מקוצר!',
+      },
+    ],
   },
   {
     id: 'C03',
@@ -407,6 +698,18 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'VDD_3V3',
     partIds: ['f1-630ma'],
     step: 2,
+    flukeProbes: [
+      {
+        id: 'c03-fuse',
+        labelHe: '1: רציפות נתיך F1 (E / 630mA)',
+        dialMode: 'Continuity',
+        dialLabelHe: 'רציפות / אום (Ω)',
+        red: { x: 0.74, z: -0.44, yOffset: 0.08, touchHe: 'קצה מתכת שמאלי של הנתיך הזהוב F1', shortTag: 'F1 L' },
+        black: { x: 1.14, z: -0.44, yOffset: 0.08, touchHe: 'קצה מתכת ימני של הנתיך הזהוב F1', shortTag: 'F1 R' },
+        expectedRead: '< 1.0 Ω (צפצוף!)',
+        faultRead: 'OL = נתיך שרוף (בדוק קצר מורד הזרם!)',
+      },
+    ],
   },
   {
     id: 'C04',
@@ -430,6 +733,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'PWM2H',
     partIds: ['u-drv-1', 'u-drv-2', 'u-drv-3'],
     step: 3,
+    flukeProbes: [
+      {
+        id: 'c04-r22',
+        labelHe: '1: נגד Gate סדרה (22R6 / ~22Ω)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: -0.22, z: -1.16, yOffset: 0.06, touchHe: 'פד שמאלי של נגד השער 22R6 ליד L5101', shortTag: '22R L' },
+        black: { x: -0.06, z: -1.16, yOffset: 0.06, touchHe: 'פד ימני של נגד השער 22R6', shortTag: '22R R' },
+        expectedRead: '21–24 Ω',
+        faultRead: 'OL / > 100 Ω = נגד Gate שרוף',
+      },
+      {
+        id: 'c04-drv-vdd',
+        labelHe: '2: LM5101 — בדיקת קצר VDD ↔ VSS',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: -0.06, z: -0.4, yOffset: 0.06, touchHe: 'פין VDD ב-L5101 האמצעי', shortTag: 'DRV V+' },
+        black: { x: 0.22, z: -0.08, yOffset: 0.06, touchHe: 'פין VSS / GND ב-L5101 האמצעי', shortTag: 'DRV GND' },
+        expectedRead: '> 500 Ω (ללא קצר)',
+        faultRead: '< 10 Ω = דרייבר LM5101 פרוץ',
+      },
+    ],
   },
   {
     id: 'C05',
@@ -453,6 +778,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'VDD_3V3',
     partIds: ['u-ldo-ctrl', 'c-bulk-1', 'c-bulk-2', 'c-bulk-3', 'c-bulk-4'],
     step: 4,
+    flukeProbes: [
+      {
+        id: 'c05-bulk',
+        labelHe: '1: כבוי — קבל 160µF/100V (C_BULK1)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω) [וודא פריקה!]',
+        red: { x: -2.62, z: 1.94, yOffset: 0.14, touchHe: 'פד (+) בצד הרחוק מהפס השחור בקבל C_BULK1', shortTag: 'CB1 +' },
+        black: { x: -3.42, z: 1.94, yOffset: 0.14, touchHe: 'פד (−) בצד עם הפס השחור בקבל C_BULK1', shortTag: 'CB1 −' },
+        expectedRead: 'מטען קבלים (עולה ל-kΩ)',
+        faultRead: '< 5 Ω קבוע = קצר על DC-Bus',
+      },
+      {
+        id: 'c05-ldo-ctrl',
+        labelHe: '2: חי (24V/0.5A) — ST LD33 (E433)',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 2.94, z: -0.87, yOffset: 0.05, touchHe: 'רגל אמצעית (Vout 3.3V) ב-LD33 E433', shortTag: '3V3 OUT' },
+        black: { x: 2.78, z: -0.87, yOffset: 0.05, touchHe: 'רגל שמאלית (GND) ב-LD33 E433', shortTag: 'GND' },
+        expectedRead: '3.25–3.35 V DC',
+        faultRead: '0 V / מתח נמוך / התחממות',
+      },
+    ],
   },
   {
     id: 'C06',
@@ -476,6 +823,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'UART_TX',
     partIds: ['u-mcu', 'y1-xtal', 'u-usb-ft232', 'j4-usb'],
     step: 5,
+    flukeProbes: [
+      {
+        id: 'c06-mcu-vdd',
+        labelHe: '1: חי — הזנת dsPIC33 (3.3V)',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 3.58, z: -0.34, yOffset: 0.06, touchHe: 'קבל Decoupling (CM1) מימין ל-dsPIC33', shortTag: 'MCU 3V3' },
+        black: { x: 2.78, z: -0.87, yOffset: 0.05, touchHe: 'GND (רגל שמאלית ב-LD33 E433)', shortTag: 'GND' },
+        expectedRead: '3.25–3.35 V DC',
+        faultRead: '0 V / רעש / נפילות איפוס',
+      },
+      {
+        id: 'c06-usb-vbus',
+        labelHe: '2: USB — בדיקת 5V_VBUS ב-FT232RQ',
+        dialMode: 'V DC',
+        dialLabelHe: 'מתח ישר (V⎓)',
+        red: { x: 2.1, z: 1.88, yOffset: 0.14, touchHe: 'פד אחורי VBUS (+5V) של שקע Micro-USB', shortTag: 'VBUS 5V' },
+        black: { x: 2.38, z: 2.12, yOffset: 0.14, touchHe: 'מעטפת מתכת (Shield / GND) של Micro-USB', shortTag: 'USB GND' },
+        expectedRead: '4.75–5.25 V DC בחיבור כבל',
+        faultRead: '0 V = נתק / הגנת USB שרופה',
+      },
+    ],
   },
   {
     id: 'C07',
@@ -499,6 +868,28 @@ export const DIAGNOSTIC_HOTSPOTS: DiagnosticHotspot[] = [
     netName: 'VCC_ISO_5V',
     partIds: ['t1-we'],
     step: 3,
+    flukeProbes: [
+      {
+        id: 'c07-pri',
+        labelHe: '1: רציפות סליל ראשוני (WE 760390014)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω)',
+        red: { x: 3.68, z: 0.62, yOffset: 0.05, touchHe: 'פין ראשוני שמאלי ב-WE 760390014', shortTag: 'PRI 1' },
+        black: { x: 4.16, z: 0.62, yOffset: 0.05, touchHe: 'פין ראשוני ימני ב-WE 760390014', shortTag: 'PRI 3' },
+        expectedRead: '0.5–3.0 Ω (סליל שלם)',
+        faultRead: 'OL = סליל ראשוני שרוף/פתוח',
+      },
+      {
+        id: 'c07-iso',
+        labelHe: '2: בידוד גלווני (GND_D ↔ GND_ISO)',
+        dialMode: 'Ω',
+        dialLabelHe: 'התנגדות (Ω) [בדיקת בידוד]',
+        red: { x: 3.68, z: 0.62, yOffset: 0.05, touchHe: 'צד לוח הבקר (ראשוני) בשנאי WE', shortTag: 'GND_D' },
+        black: { x: 3.68, z: 1.34, yOffset: 0.05, touchHe: 'צד אפיק CAN (משני / מבודד) בשנאי WE', shortTag: 'GND_ISO' },
+        expectedRead: 'OL (> 10 MΩ בידוד מלא)',
+        faultRead: 'קריאת אום = פריצת בידוד 2500VAC!',
+      },
+    ],
   },
 ];
 
