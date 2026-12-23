@@ -9,9 +9,9 @@ import {
   ArrowUpLeft,
   ChevronDown,
   ChevronUp,
+  Droplets,
   Layers,
   RotateCcw,
-  Thermometer,
   X,
 } from 'lucide-react';
 import type { BoardDocument } from '@/lib/types';
@@ -20,8 +20,8 @@ import {
   PCB_BOARD_D,
   PCB_BOARD_T,
   PCB_BOARD_W,
+  PCB_HOLES,
   PCB_PARTS,
-  THERMAL_PAD_RECTS,
   type PcbPartSpec,
 } from '@/lib/pcb-3d-layout';
 
@@ -32,17 +32,17 @@ interface Pcb3dViewerProps {
   onInspectComponentInSchematic: (componentId: string, sheetId: number) => void;
 }
 
-type CameraPresetId = 'iso' | 'power' | 'controller' | 'faults' | 'can';
+type CameraPresetId = 'iso' | 'controller' | 'power' | 'edge' | 'can';
 
 const CAMERA_PRESETS: Record<
   CameraPresetId,
   { label: string; pos: [number, number, number]; target: [number, number, number] }
 > = {
-  iso: { label: 'איזומטרי', pos: [6.8, 6.2, 7.6], target: [0, 0, 0] },
-  power: { label: 'צד כוח', pos: [0, 9.6, 1.35], target: [0, 0.1, 0] },
-  controller: { label: 'צד בקר', pos: [0, -9.6, 1.35], target: [0, -0.1, 0] },
-  faults: { label: 'אזורי תקלה', pos: [1.8, 5.2, -5.6], target: [0.8, 0.25, -1.6] },
-  can: { label: 'CAN מבודד', pos: [3.2, -4.4, 4.4], target: [2.2, -0.2, 1.45] },
+  iso: { label: 'איזומטרי', pos: [4.2, 7.6, 8.2], target: [0.1, 0, 0.1] },
+  controller: { label: 'צד בקר', pos: [0, 10.6, 0.5], target: [0, 0.1, 0] },
+  power: { label: 'צד כוח', pos: [0, -10.6, -0.5], target: [0, -0.1, 0] },
+  edge: { label: 'פדי כוח ופאזות', pos: [-6.4, -4.6, 2.2], target: [-2.8, -0.1, 0.1] },
+  can: { label: 'בקר ו-CAN', pos: [5.4, 5.2, 4.4], target: [2.8, 0.1, 0.6] },
 };
 
 const STATUS_HEX: Record<string, number> = {
@@ -53,435 +53,882 @@ const STATUS_HEX: Record<string, number> = {
   FAULT: 0xdc2626,
 };
 
-function createPowerSideTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 728;
+function makeLabelTexture(
+  lines: string[],
+  opts: {
+    w?: number;
+    h?: number;
+    bg?: string;
+    fg?: string;
+    font?: string;
+    lineGap?: number;
+    pinDot?: 'tl' | 'tr' | 'bl' | 'none';
+    round?: boolean;
+    border?: string;
+  } = {}
+): THREE.CanvasTexture {
+  const w = opts.w ?? 256;
+  const h = opts.h ?? 256;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // FR-4 dark green solder mask base
-  ctx.fillStyle = '#0f5434';
+  ctx.fillStyle = opts.bg ?? '#181c24';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle internal copper ground/power plane sheen regions
-  ctx.fillStyle = '#156a43';
-  ctx.fillRect(42, 78, w - 84, 150);
-  ctx.fillRect(110, 260, w - 220, 250);
-  ctx.fillRect(88, 520, w - 176, 118);
+  if (opts.border) {
+    ctx.strokeStyle = opts.border;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+  }
 
-  // Fine copper trace hints
-  ctx.strokeStyle = '#1b8252';
-  ctx.lineWidth = 5;
-  for (let i = 0; i < 18; i++) {
-    const x = 140 + i * 44;
+  if (opts.round) {
+    // subtle brushed radial sheen for aluminum electrolytic caps
+    const grad = ctx.createRadialGradient(w * 0.42, h * 0.38, w * 0.04, w * 0.5, h * 0.5, w * 0.52);
+    grad.addColorStop(0, '#f3f6fa');
+    grad.addColorStop(0.75, '#cfd6df');
+    grad.addColorStop(1, '#9ca6b2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // K-vent score lines on cap top
+    ctx.strokeStyle = 'rgba(71,85,105,0.28)';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(x, 228);
-    ctx.lineTo(x, 275);
+    ctx.moveTo(w * 0.16, h * 0.5);
+    ctx.lineTo(w * 0.84, h * 0.5);
     ctx.stroke();
+
+    // Blue-black polarity crescent band
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w * 0.18, h);
   }
 
-  // Dense thermal/current via arrays around the 3x2 MOSFET matrix
-  ctx.fillStyle = '#d4af37';
-  const viaRows = [290, 320, 390, 420, 480];
-  for (const ry of viaRows) {
-    for (let rx = 180; rx <= 840; rx += 22) {
-      ctx.beginPath();
-      ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#092e1d';
-      ctx.beginPath();
-      ctx.arc(rx, ry, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#d4af37';
-    }
-  }
-
-  // Mounting hole copper rings at 4 corners
-  const holes = [
-    [48, 48],
-    [w - 48, 48],
-    [48, h - 48],
-    [w - 48, h - 48],
-  ];
-  for (const [hx, hy] of holes) {
-    ctx.fillStyle = '#c8a951';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0b1220';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 12, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Silkscreen markings (white)
-  ctx.fillStyle = '#e5e7eb';
-  ctx.font = 'bold 20px monospace';
+  ctx.fillStyle = opts.fg ?? '#d5dde7';
   ctx.textAlign = 'center';
-  ctx.fillText('V', 228, 30);
-  ctx.fillText('B', 512, 30);
-  ctx.fillText('N', 796, 30);
+  ctx.textBaseline = 'middle';
+  ctx.font = opts.font ?? 'bold 34px monospace';
+  const lineGap = opts.lineGap ?? Math.round(h / (lines.length + 1.4));
+  const startY = h / 2 - ((lines.length - 1) * lineGap) / 2;
+  lines.forEach((ln, i) => {
+    ctx.fillText(ln, w / 2 + (opts.round ? w * 0.05 : 0), startY + i * lineGap);
+  });
 
-  ctx.font = 'bold 18px monospace';
-  ctx.fillText('2', 160, 74);
-  ctx.fillText('3', 385, 74);
-  ctx.fillText('4', 608, 74);
-
-  // Yellow chassis ground icon right of N
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(892, 40);
-  ctx.lineTo(892, 56);
-  ctx.moveTo(878, 56);
-  ctx.lineTo(906, 56);
-  ctx.moveTo(883, 62);
-  ctx.lineTo(901, 62);
-  ctx.moveTo(888, 68);
-  ctx.lineTo(896, 68);
-  ctx.stroke();
-
-  // Board ID silkscreen
-  ctx.fillStyle = '#f1f5f9';
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 22px monospace';
-  ctx.fillText('I144-03H1-2.0.2', 52, h - 28);
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText('UL94V0', 310, h - 28);
-  ctx.textAlign = 'right';
-  ctx.fillText('TTE2 / TTEMLB-A / E85416 / 94V-0', w - 52, h - 28);
-
-  // Subtle dashed silkscreen zones
-  ctx.strokeStyle = 'rgba(241,245,249,0.5)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([8, 6]);
-  ctx.strokeRect(130, 560, 760, 108);
-  ctx.setLineDash([]);
+  if (opts.pinDot && opts.pinDot !== 'none') {
+    ctx.fillStyle = '#e5e7eb';
+    const px = opts.pinDot.includes('l') ? w * 0.15 : w * 0.85;
+    const py = opts.pinDot.includes('t') ? h * 0.15 : h * 0.85;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.min(w, h) * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+function drawWarningTriangle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  kind: 'hot' | 'esd' | 'hv',
+  rotateRad = 0
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (rotateRad) ctx.rotate(rotateRad);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 4;
+  ctx.fillStyle = 'rgba(250,204,21,0.08)';
+  ctx.beginPath();
+  ctx.moveTo(0, -size);
+  ctx.lineTo(size * 0.92, size * 0.65);
+  ctx.lineTo(-size * 0.92, size * 0.65);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = '#facc15';
+  ctx.fillStyle = '#facc15';
+  ctx.lineWidth = 3;
+  if (kind === 'hv') {
+    ctx.beginPath();
+    ctx.moveTo(4, -size * 0.42);
+    ctx.lineTo(-8, 4);
+    ctx.lineTo(2, 4);
+    ctx.lineTo(-5, size * 0.44);
+    ctx.lineTo(9, -6);
+    ctx.lineTo(-1, -6);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'hot') {
+    for (const dx of [-10, 0, 10]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, size * 0.34);
+      ctx.bezierCurveTo(dx - 5, 4, dx + 5, -6, dx, -size * 0.25);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-16, size * 0.42);
+    ctx.lineTo(16, size * 0.42);
+    ctx.stroke();
+  } else {
+    // ESD hand/symbol
+    ctx.beginPath();
+    ctx.moveTo(-12, 8);
+    ctx.lineTo(-6, -12);
+    ctx.lineTo(2, -14);
+    ctx.lineTo(8, -4);
+    ctx.lineTo(6, 12);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawViaField(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  cols: number,
+  rows: number,
+  step: number,
+  color = '#d9be63'
+) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const vx = x0 + c * step;
+      const vy = y0 + r * step;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(vx, vy, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#09301e';
+      ctx.beginPath();
+      ctx.arc(vx, vy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// Helper: convert world (x, z) to canvas px on w x h texture
+function toPx(x: number, z: number, w: number, h: number, flipZ = false): [number, number] {
+  const u = (x + PCB_BOARD_W / 2) / PCB_BOARD_W;
+  const v = flipZ ? 1 - (z + PCB_BOARD_D / 2) / PCB_BOARD_D : (z + PCB_BOARD_D / 2) / PCB_BOARD_D;
+  return [u * w, v * h];
+}
+
 function createControllerSideTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 728;
+  const w = 1536;
+  const h = 848;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // FR-4 dark green solder mask
-  ctx.fillStyle = '#0d4a2d';
+  // Rich glossy FR-4 green solder mask matching Photo 4
+  ctx.fillStyle = '#117a45';
   ctx.fillRect(0, 0, w, h);
 
-  // Copper routing grid texture
-  ctx.strokeStyle = '#14663f';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 36; i++) {
-    const y = 70 + i * 16;
+  // Subtle copper plane sheen bands underneath solder mask
+  ctx.fillStyle = '#148c4f';
+  ctx.fillRect(60, 48, 360, 620);
+  ctx.fillRect(460, 90, 290, 560);
+  ctx.fillRect(790, 120, 640, 540);
+
+  // Fine horizontal & diagonal trace textures
+  ctx.strokeStyle = 'rgba(10, 82, 46, 0.55)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 42; i++) {
+    const yy = 40 + i * 19;
     ctx.beginPath();
-    ctx.moveTo(280, y);
-    ctx.lineTo(860, y);
+    ctx.moveTo(110, yy);
+    ctx.lineTo(1420, yy);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#1da35e';
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 24; i++) {
+    const xx = 680 + i * 32;
+    ctx.beginPath();
+    ctx.moveTo(xx, 110);
+    ctx.lineTo(xx + 18, 290);
     ctx.stroke();
   }
 
-  // Isolation barrier lines (CAN island bottom-right)
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([10, 7]);
-  ctx.strokeRect(695, 455, 285, 225);
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = '#e0f2fe';
-  ctx.font = 'bold 14px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('2500 VAC CAN ISOLATION', 838, 444);
-
-  // Yellow safety icons between power bank & controller
-  const drawWarning = (cx: number, cy: number, title: string, sym: string) => {
-    ctx.fillStyle = '#facc15';
+  // Gold plated corner hole pads & yellow chassis ground icon
+  for (const hInfo of PCB_HOLES) {
+    const [hx, hy] = toPx(hInfo.x, hInfo.z, w, h);
+    ctx.fillStyle = hInfo.x < -3.5 ? '#c79d38' : '#0f5c35';
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 22);
-    ctx.lineTo(cx + 22, cy + 16);
-    ctx.lineTo(cx - 22, cy + 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 18px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(sym, cx, cy + 12);
-    ctx.fillStyle = '#facc15';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText(title, cx, cy + 31);
-  };
-  drawWarning(385, 595, 'ESD', '!');
-  drawWarning(445, 595, 'HIGH V', '⚡');
-  drawWarning(505, 595, 'HOT', '~');
-
-  // White controller barcode sticker 79513240-O
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(428, 36, 285, 76);
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(428, 36, 285, 76);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText('79513240-O', 442, 66);
-  ctx.font = '14px monospace';
-  ctx.fillText('2025 · N°Sem. : 02', 442, 92);
-
-  // TEST ICT OK sticker
-  ctx.fillStyle = '#ecfdf5';
-  ctx.fillRect(728, 42, 128, 46);
-  ctx.strokeStyle = '#047857';
-  ctx.strokeRect(728, 42, 128, 46);
-  ctx.fillStyle = '#047857';
-  ctx.font = 'bold 14px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('TEST ICT OK', 792, 71);
-
-  // Label hints
-  ctx.fillStyle = '#cbd5e1';
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 14px monospace';
-  ctx.fillText('DC-BUS 3×160µF/100V', 68, h - 28);
-  ctx.fillText('dsPIC33EP512MU810', 550, 224);
-  ctx.fillText('SN6501 → WE 760390014', 708, 698);
-
-  // Mounting hole rings
-  const holes = [
-    [48, 48],
-    [w - 48, 48],
-    [48, h - 48],
-    [w - 48, h - 48],
-  ];
-  for (const [hx, hy] of holes) {
-    ctx.fillStyle = '#c8a951';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0b1220';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 12, 0, Math.PI * 2);
+    ctx.arc(hx, hy, (hInfo.r / PCB_BOARD_W) * w * 1.65, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Yellow Chassis Ground symbol next to top-left gold hole
+  const [gx, gy] = toPx(-3.55, -2.06, w, h);
+  ctx.save();
+  ctx.translate(gx, gy);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 20, 0, Math.PI * 2);
+  ctx.moveTo(0, -13);
+  ctx.lineTo(0, 2);
+  ctx.moveTo(-11, 2);
+  ctx.lineTo(11, 2);
+  ctx.moveTo(-7, 7);
+  ctx.lineTo(7, 7);
+  ctx.moveTo(-3, 12);
+  ctx.lineTo(3, 12);
+  ctx.stroke();
+  ctx.restore();
+
+  // Exact left edge silkscreen labels (2, V, 3, B, 4, N)
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 34px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const labels: Array<[string, number]> = [
+    ['2', 1.46],
+    ['V', 1.0],
+    ['3', 0.56],
+    ['B', 0.1],
+    ['4', -0.36],
+    ['N', -0.82],
+  ];
+  for (const [txt, zz] of labels) {
+    const [lx, ly] = toPx(-3.36, zz, w, h);
+    ctx.fillText(txt, lx, ly);
+  }
+
+  // 6 Stitched thermal via fields backing the 6 D2PAK inverter MOSFETs
+  const viaCoords: Array<[number, number]> = [
+    [-2.58, -1.46],
+    [-2.58, -0.32],
+    [-2.58, 0.72],
+    [-1.48, -1.46],
+    [-1.48, -0.32],
+    [-1.48, 0.72],
+  ];
+  for (const [vx, vz] of viaCoords) {
+    const [px, py] = toPx(vx, vz, w, h);
+    drawViaField(ctx, px, py, 9, 7, 13, '#d7e3d4');
+  }
+
+  // Small yellow inspection dot on middle-right via field (visible in Photo 4!)
+  const [dotX, dotY] = toPx(-0.85, 0.08, w, h);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  // White vertical sticker: TEST ICT OK (middle-top edge)
+  const [ictX, ictY] = toPx(-0.46, -1.48, w, h);
+  ctx.save();
+  ctx.translate(ictX, ictY);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-30, -108, 60, 216);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-30, -108, 60, 216);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TEST   ICT   OK', 0, 2);
+  ctx.restore();
+
+  // White square barcode sticker: 79513240-O / 2025 / N°Sem. : 02
+  const [lblX, lblY] = toPx(1.52, -1.52, w, h);
+  ctx.save();
+  ctx.translate(lblX, lblY);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-48, -62, 96, 124);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-48, -62, 96, 124);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 17px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('79513240-O', 0, -24);
+  ctx.font = 'bold 15px monospace';
+  ctx.fillText('2025', 0, 0);
+  ctx.fillText('N°Sem. : 02', 0, 24);
+  ctx.restore();
+
+  // Vertical yellow UL94V0 silkscreen
+  const [ulX, ulY] = toPx(2.04, -0.82, w, h);
+  ctx.save();
+  ctx.translate(ulX, ulY);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UL94V0', 0, 0);
+  ctx.restore();
+
+  // 3 Yellow warning triangles right of 100uH inductor
+  const [w1x, w1y] = toPx(1.68, 0.1, w, h);
+  const [w2x, w2y] = toPx(1.68, 0.44, w, h);
+  const [w3x, w3y] = toPx(1.68, 0.78, w, h);
+  drawWarningTriangle(ctx, w1x, w1y, 32, 'hot', -Math.PI / 2);
+  drawWarningTriangle(ctx, w2x, w2y, 32, 'esd', -Math.PI / 2);
+  drawWarningTriangle(ctx, w3x, w3y, 32, 'hv', -Math.PI / 2);
+
+  // Subtle decorative SMD resistor/capacitor footprint arrays around MCU & gate drivers
+  const drawSmdCluster = (x0: number, z0: number, cols: number, rows: number, stepX: number, stepZ: number) => {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const [sx, sy] = toPx(x0 + c * stepX, z0 + r * stepZ, w, h);
+        ctx.fillStyle = '#cfd6df';
+        ctx.fillRect(sx - 9, sy - 5, 18, 10);
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(sx - 5, sy - 4, 10, 8);
+      }
+    }
+  };
+  drawSmdCluster(-0.28, -1.4, 1, 5, 0.15, 0.18);
+  drawSmdCluster(-0.28, -0.45, 1, 5, 0.15, 0.18);
+  drawSmdCluster(-0.28, 0.5, 1, 5, 0.15, 0.18);
+  drawSmdCluster(0.45, -1.05, 2, 4, 0.18, 0.16);
+  drawSmdCluster(2.6, 1.32, 6, 1, 0.14, 0.14);
+  drawSmdCluster(3.12, -1.45, 4, 2, 0.16, 0.16);
+
+  // Subtle PCB dashed outline for silicone glue zone along bottom-left caps
+  ctx.fillStyle = 'rgba(241, 240, 232, 0.16)';
+  ctx.fillRect(100, 620, 610, 195);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createPowerSideTexture(): THREE.CanvasTexture {
+  const w = 1536;
+  const h = 848;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich green solder mask matching Photo 3 (flipZ = true so +Z = screen top!)
+  ctx.fillStyle = '#0e7844';
+  ctx.fillRect(0, 0, w, h);
+
+  // Heavy copper plane regions for inverter & shunts
+  ctx.fillStyle = '#129152';
+  ctx.fillRect(90, 90, 740, 660);
+  ctx.fillRect(880, 120, 560, 600);
+
+  // Dense copper trace texture on right side (Photo 3 shows rich routing!)
+  ctx.strokeStyle = 'rgba(190, 232, 198, 0.25)';
+  ctx.lineWidth = 2.6;
+  for (let i = 0; i < 44; i++) {
+    const yy = 60 + i * 17;
+    ctx.beginPath();
+    ctx.moveTo(860, yy);
+    ctx.lineTo(1430, yy + ((i % 3) - 1) * 14);
+    ctx.stroke();
+  }
+
+  // Gold plated corner mounting holes
+  for (const hInfo of PCB_HOLES) {
+    const [hx, hy] = toPx(hInfo.x, hInfo.z, w, h, true);
+    ctx.fillStyle = hInfo.x < -3.5 ? '#c79d38' : '#0b5a34';
+    ctx.beginPath();
+    ctx.arc(hx, hy, (hInfo.r / PCB_BOARD_W) * w * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dense stitched thermal vias between inverter MOSFETs & Shunts
+  const viaCols: Array<[number, number]> = [
+    [-0.78, 1.32],
+    [-0.78, 0.34],
+    [-0.78, -0.66],
+    [-2.78, 1.24],
+    [-2.78, 0.24],
+    [-2.78, -0.76],
+  ];
+  for (const [vx, vz] of viaCols) {
+    const [px, py] = toPx(vx, vz, w, h, true);
+    drawViaField(ctx, px, py, 3, 6, 14, '#e3d078');
+  }
+
+  // Silkscreen markings: I144-03H1-2.0.2 (top edge, inverted relative to photo)
+  const [idX, idY] = toPx(-1.52, 2.02, w, h, true);
+  ctx.save();
+  ctx.translate(idX, idY);
+  ctx.rotate(Math.PI);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 26px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('I144-03H1-2.0.2', 0, 0);
+  ctx.restore();
+
+  // Two yellow warning triangles near I144-03H1-2.0.2 (High Voltage & Hot Surface)
+  const [pw1x, pw1y] = toPx(-0.82, 1.72, w, h, true);
+  const [pw2x, pw2y] = toPx(-1.32, 1.72, w, h, true);
+  drawWarningTriangle(ctx, pw1x, pw1y, 30, 'hv', Math.PI);
+  drawWarningTriangle(ctx, pw2x, pw2y, 30, 'hot', Math.PI);
+
+  // Yellow ESD warning triangle on right side above LD33 E848
+  const [esdX, esdY] = toPx(2.85, 0.42, w, h, true);
+  drawWarningTriangle(ctx, esdX, esdY, 44, 'esd', 0);
+
+  // White UL / board marking: TTE2 / TTEMLB-A / E85416 / 94V-0
+  const [ttX, ttY] = toPx(1.22, -0.45, w, h, true);
+  ctx.save();
+  ctx.translate(ttX, ttY);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#f1f5f9';
+  ctx.font = 'bold 18px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('TTE2', 0, -24);
+  ctx.fillText('TTEMLB-A', 0, -4);
+  ctx.fillText('E85416', 0, 16);
+  ctx.fillText('94V-0', 0, 36);
+  ctx.restore();
+
+  // Neat SMD resistor/passive rows seen on lower-right of Photo 3
+  const drawSmdCluster = (x0: number, z0: number, cols: number, rows: number, stepX: number, stepZ: number) => {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const [sx, sy] = toPx(x0 + c * stepX, z0 - r * stepZ, w, h, true);
+        ctx.fillStyle = '#d1d5db';
+        ctx.fillRect(sx - 10, sy - 6, 20, 12);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(sx - 6, sy - 5, 12, 10);
+      }
+    }
+  };
+  drawSmdCluster(1.2, -0.98, 2, 4, 0.24, 0.22);
+  drawSmdCluster(2.15, -1.62, 6, 2, 0.2, 0.24);
+  drawSmdCluster(0.76, 1.56, 3, 2, 0.24, 0.2);
+
+  // V, B, N letters next to stator wire pads
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 30px monospace';
+  ctx.textAlign = 'center';
+  const [vx, vy] = toPx(-3.68, 1.24, w, h, true);
+  const [bx, by] = toPx(-3.68, 0.34, w, h, true);
+  const [nx, ny] = toPx(-3.68, -0.58, w, h, true);
+  ctx.fillText('V', vx, vy);
+  ctx.fillText('B', bx, by);
+  ctx.fillText('N', nx, ny);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds the exact extruded PCB geometry matching Photos 3 & 4:
+ * - Rounded motor-edge corners
+ * - Top edge narrow notch beside TEST ICT OK
+ * - Dual concave scalloped arc cutouts on the MCU/WE right corners
+ * - Closed horizontal pill relief cutout + 7 circular mounting holes
+ * - Cleanly separated material groups (0: FR-4 edge, 1: Controller +Y, 2: Power -Y)
+ *   with exact planar UV coordinates
+ */
+function buildAccuratePcbGeometry(): THREE.BufferGeometry {
+  const hw = PCB_BOARD_W / 2;
+  const hd = PCB_BOARD_D / 2;
+  const arcR = 0.78;
+  const cr = 0.22;
+
+  // Draw shape in (sx, sy) where sx = x and sy = -z
+  // so after rotateX(-PI/2): (x = sx, y = sz, z = -sy)
+  const s = new THREE.Shape();
+  // Start bottom-left of Controller view (z = +hd, sy = -hd)
+  s.moveTo(-hw + cr, -hd);
+  s.lineTo(hw - arcR, -hd);
+  // Bottom-right concave scalloped arc curving inward around (+hw, -hd)
+  s.absarc(hw, -hd, arcR, Math.PI, Math.PI / 2, true);
+  // Up right edge to top-right concave scalloped arc
+  s.lineTo(hw, hd - arcR);
+  // Top-right concave scalloped arc curving inward around (+hw, +hd)
+  s.absarc(hw, hd, arcR, -Math.PI / 2, -Math.PI, true);
+  // Left along top edge to narrow notch beside TEST ICT OK
+  s.lineTo(0.84, hd);
+  s.lineTo(0.84, hd - 0.36);
+  s.lineTo(0.58, hd - 0.36);
+  s.lineTo(0.58, hd);
+  // Left to top-left rounded corner
+  s.lineTo(-hw + cr, hd);
+  s.absarc(-hw + cr, hd - cr, cr, Math.PI / 2, Math.PI, false);
+  // Down left edge to bottom-left rounded corner
+  s.lineTo(-hw, -hd + cr);
+  s.absarc(-hw + cr, -hd + cr, cr, Math.PI, Math.PI * 1.5, false);
+
+  // Circular through-holes
+  for (const hInfo of PCB_HOLES) {
+    const hole = new THREE.Path();
+    hole.absarc(hInfo.x, -hInfo.z, hInfo.r, 0, Math.PI * 2, true);
+    s.holes.push(hole);
+  }
+
+  // Closed horizontal pill cutout slot above TEST ICT OK (x in [-0.26, +0.40], z in [-2.22, -1.96])
+  const slot = new THREE.Path();
+  const sx1 = -0.26;
+  const sx2 = 0.4;
+  const sz1 = 1.96; // sy = -z
+  const sz2 = 2.22;
+  const sr = 0.1;
+  slot.moveTo(sx1 + sr, sz1);
+  slot.lineTo(sx2 - sr, sz1);
+  slot.absarc(sx2 - sr, sz1 + sr, sr, -Math.PI / 2, 0, false);
+  slot.lineTo(sx2, sz2 - sr);
+  slot.absarc(sx2 - sr, sz2 - sr, sr, 0, Math.PI / 2, false);
+  slot.lineTo(sx1 + sr, sz2);
+  slot.absarc(sx1 + sr, sz2 - sr, sr, Math.PI / 2, Math.PI, false);
+  slot.lineTo(sx1, sz1 + sr);
+  slot.absarc(sx1 + sr, sz1 + sr, sr, Math.PI, Math.PI * 1.5, false);
+  s.holes.push(slot);
+
+  const raw = new THREE.ExtrudeGeometry(s, {
+    depth: PCB_BOARD_T,
+    bevelEnabled: false,
+    curveSegments: 24,
+  });
+  raw.translate(0, 0, -PCB_BOARD_T / 2);
+  raw.rotateX(-Math.PI / 2);
+
+  // Partition triangles into 3 sorted groups: 0 = edge, 1 = +Y Controller, 2 = -Y Power
+  const nonIdx = raw.index ? raw.toNonIndexed() : raw;
+  nonIdx.computeVertexNormals();
+  const posAttr = nonIdx.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = nonIdx.getAttribute('normal') as THREE.BufferAttribute;
+
+  const bucketPos: [number[], number[], number[]] = [[], [], []];
+  const bucketNorm: [number[], number[], number[]] = [[], [], []];
+  const bucketUv: [number[], number[], number[]] = [[], [], []];
+
+  const triCount = posAttr.count / 3;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = t * 3;
+    const ny = (normAttr.getY(i0) + normAttr.getY(i0 + 1) + normAttr.getY(i0 + 2)) / 3;
+    const bucketIdx = ny > 0.65 ? 1 : ny < -0.65 ? 2 : 0;
+
+    for (let k = 0; k < 3; k++) {
+      const vi = i0 + k;
+      const x = posAttr.getX(vi);
+      const y = posAttr.getY(vi);
+      const z = posAttr.getZ(vi);
+      bucketPos[bucketIdx].push(x, y, z);
+      bucketNorm[bucketIdx].push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
+      if (bucketIdx === 1) {
+        // Controller (+Y): u left->right, v top(z=-hd)->bottom(z=+hd)
+        bucketUv[bucketIdx].push((x + hw) / PCB_BOARD_W, 1 - (z + hd) / PCB_BOARD_D);
+      } else if (bucketIdx === 2) {
+        // Power (-Y): u left->right, v top(z=+hd)->bottom(z=-hd)
+        bucketUv[bucketIdx].push((x + hw) / PCB_BOARD_W, (z + hd) / PCB_BOARD_D);
+      } else {
+        bucketUv[bucketIdx].push(0, 0);
+      }
+    }
+  }
+
+  raw.dispose();
+  if (nonIdx !== raw) nonIdx.dispose();
+
+  const mergedPos = [...bucketPos[0], ...bucketPos[1], ...bucketPos[2]];
+  const mergedNorm = [...bucketNorm[0], ...bucketNorm[1], ...bucketNorm[2]];
+  const mergedUv = [...bucketUv[0], ...bucketUv[1], ...bucketUv[2]];
+
+  const finalGeo = new THREE.BufferGeometry();
+  finalGeo.setAttribute('position', new THREE.Float32BufferAttribute(mergedPos, 3));
+  finalGeo.setAttribute('normal', new THREE.Float32BufferAttribute(mergedNorm, 3));
+  finalGeo.setAttribute('uv', new THREE.Float32BufferAttribute(mergedUv, 2));
+
+  let offset = 0;
+  for (let b = 0; b < 3; b++) {
+    const count = bucketPos[b].length / 3;
+    finalGeo.addGroup(offset, count, b);
+    offset += count;
+  }
+  return finalGeo;
 }
 
 function buildCompositePart(
   part: PcbPartSpec,
   shared: {
     epoxyMat: THREE.MeshStandardMaterial;
+    epoxyGlossMat: THREE.MeshStandardMaterial;
     metalMat: THREE.MeshStandardMaterial;
+    darkMetalMat: THREE.MeshStandardMaterial;
     goldMat: THREE.MeshStandardMaterial;
     copperMat: THREE.MeshStandardMaterial;
     solderMat: THREE.MeshStandardMaterial;
     ceramicMat: THREE.MeshStandardMaterial;
+    tantalumMat: THREE.MeshStandardMaterial;
     whitePlasticMat: THREE.MeshStandardMaterial;
-    faultRedMat: THREE.MeshStandardMaterial;
-    charredMat: THREE.MeshStandardMaterial;
     siliconeMat: THREE.MeshStandardMaterial;
     ferriteMat: THREE.MeshStandardMaterial;
+    ferriteLightMat: THREE.MeshStandardMaterial;
     aluCanMat: THREE.MeshStandardMaterial;
-  }
+  },
+  extraTextures: THREE.Texture[]
 ): THREE.Group {
   const g = new THREE.Group();
 
+  const addTopDecal = (tex: THREE.CanvasTexture, w: number, d: number, y: number, rotZ = 0) => {
+    extraTextures.push(tex);
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.rotation.z = rotZ;
+    plane.position.y = y;
+    g.add(plane);
+  };
+
   switch (part.kind) {
     case 'd2pak': {
-      // Metallic drain tab + beveled epoxy body + 3 gull-wing leads
-      const tab = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.05, 0.78), shared.metalMat);
-      tab.position.set(0, 0.025, -0.08);
+      const tab = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.045, 0.72), shared.metalMat);
+      tab.position.set(0, 0.022, -0.06);
       g.add(tab);
-
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.2, 0.62), shared.epoxyMat);
-      body.position.set(0, 0.13, 0.03);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.17, 0.56), shared.epoxyMat);
+      body.position.set(0, 0.11, 0.02);
       body.castShadow = true;
       g.add(body);
-
-      for (const lx of [-0.22, 0, 0.22]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.24), shared.metalMat);
-        leg.position.set(lx, 0.03, 0.42);
+      for (const lx of [-0.2, 0, 0.2]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.036, 0.22), shared.metalMat);
+        leg.position.set(lx, 0.025, 0.38);
         g.add(leg);
       }
       break;
     }
+    case 'powerpak_so8': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.085, 0.42), shared.epoxyMat);
+      body.position.set(0, 0.045, 0);
+      g.add(body);
+      for (const lx of [-0.15, -0.05, 0.05, 0.15]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.08), shared.metalMat);
+        p.position.set(lx, 0.02, 0.23);
+        const p2 = p.clone();
+        p2.position.z = -0.23;
+        g.add(p, p2);
+      }
+      break;
+    }
     case 'diode_smc': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.17, 0.36), shared.epoxyMat);
-      body.position.set(0, 0.1, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.15, 0.34), shared.epoxyMat);
+      body.position.set(0, 0.09, 0);
       body.castShadow = true;
       g.add(body);
-
-      // Cathode silver band
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.174, 0.364), shared.metalMat);
-      band.position.set(-0.16, 0.1, 0);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.154, 0.344), shared.metalMat);
+      band.position.set(-0.16, 0.09, 0);
       g.add(band);
-
-      for (const sx of [-0.31, 0.31]) {
-        const end = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.22), shared.metalMat);
-        end.position.set(sx, 0.05, 0);
+      for (const sx of [-0.3, 0.3]) {
+        const end = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.2), shared.metalMat);
+        end.position.set(sx, 0.045, 0);
         g.add(end);
       }
       break;
     }
     case 'mlcc': {
-      for (const dz of [-0.14, 0.14]) {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.18), shared.ceramicMat);
-        cap.position.set(0, 0.07, dz);
+      for (const dz of [-0.12, 0.12]) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.16), shared.ceramicMat);
+        cap.position.set(0, 0.065, dz);
         g.add(cap);
-        for (const sx of [-0.16, 0.16]) {
-          const term = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.122, 0.184), shared.metalMat);
-          term.position.set(sx, 0.07, dz);
+        for (const sx of [-0.14, 0.14]) {
+          const term = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.112, 0.164), shared.metalMat);
+          term.position.set(sx, 0.065, dz);
           g.add(term);
         }
       }
       break;
     }
-    case 'shunt_u': {
-      // U-shaped metallic current-sense resistor
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.18), shared.copperMat);
-      bridge.position.set(0, 0.09, 0.09);
-      g.add(bridge);
-      for (const sx of [-0.28, 0.28]) {
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.3), shared.solderMat);
-        foot.position.set(sx, 0.04, -0.02);
-        g.add(foot);
+    case 'tantalum': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.22), shared.tantalumMat);
+      body.position.set(0, 0.075, 0);
+      g.add(body);
+      const pol = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.134, 0.224), shared.ceramicMat);
+      pol.position.set(-0.12, 0.075, 0);
+      g.add(pol);
+      for (const sx of [-0.19, 0.19]) {
+        const term = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.18), shared.metalMat);
+        term.position.set(sx, 0.045, 0);
+        g.add(term);
       }
+      break;
+    }
+    case 'shunt_u': {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.065, 0.56), shared.copperMat);
+      plate.position.set(0, 0.04, 0);
+      g.add(plate);
+      // Center U-shaped cutout illusion
+      const recess = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.34), shared.darkMetalMat);
+      recess.position.set(0, 0.044, -0.08);
+      g.add(recess);
       break;
     }
     case 'qfn': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.34), shared.epoxyMat);
-      body.position.set(0, 0.045, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.075, 0.36), shared.epoxyMat);
+      body.position.set(0, 0.042, 0);
       g.add(body);
-      const pinDot = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.01, 10), shared.whitePlasticMat);
-      pinDot.position.set(-0.1, 0.088, -0.1);
+      const pinDot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.01, 10), shared.whitePlasticMat);
+      pinDot.position.set(-0.11, 0.082, -0.11);
       g.add(pinDot);
       break;
     }
-    case 'microfet': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.075, 0.28), shared.epoxyMat);
-      body.position.set(0, 0.04, 0);
-      g.add(body);
-      for (const sx of [-0.19, 0.19]) {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.22), shared.metalMat);
-        pad.position.set(sx, 0.02, 0);
-        g.add(pad);
-      }
-      break;
-    }
     case 'soic': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.32), shared.epoxyMat);
-      body.position.set(0, 0.07, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 0.3), shared.epoxyMat);
+      body.position.set(0, 0.065, 0);
       body.castShadow = true;
       g.add(body);
       for (let i = -1.5; i <= 1.5; i += 1) {
-        for (const sz of [-0.19, 0.19]) {
-          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.03, 0.09), shared.metalMat);
-          pin.position.set(i * 0.11, 0.025, sz);
+        for (const sz of [-0.18, 0.18]) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.028, 0.09), shared.metalMat);
+          pin.position.set(i * 0.105, 0.022, sz);
           g.add(pin);
         }
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 160, bg: '#151921', fg: '#b8c4d4', font: 'bold 34px monospace', pinDot: 'tl' }),
+          0.4,
+          0.26,
+          0.117
+        );
       }
       break;
     }
     case 'tssop': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.28), shared.epoxyMat);
-      body.position.set(0, 0.06, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.085, 0.27), shared.epoxyMat);
+      body.position.set(0, 0.056, 0);
       g.add(body);
       for (let i = -3; i <= 3; i += 1) {
-        for (const sz of [-0.17, 0.17]) {
-          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.08), shared.metalMat);
-          pin.position.set(i * 0.062, 0.02, sz);
+        for (const sz of [-0.165, 0.165]) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.024, 0.08), shared.metalMat);
+          pin.position.set(i * 0.06, 0.02, sz);
           g.add(pin);
         }
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 160, bg: '#181d26', fg: '#cbd5e1', font: 'bold 34px monospace', pinDot: 'tl' }),
+          0.42,
+          0.23,
+          0.101
+        );
       }
       break;
     }
     case 'tqfp100': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.11, 1.18), shared.epoxyMat);
-      body.position.set(0, 0.07, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.105, 1.14), shared.epoxyMat);
+      body.position.set(0, 0.068, 0);
       body.castShadow = true;
       g.add(body);
-      // Pin-1 dimple
-      const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.015, 12), shared.whitePlasticMat);
-      dot.position.set(-0.44, 0.128, -0.44);
-      g.add(dot);
-      // 4-side lead banks (visualized cleanly as crisp notched metallic strips)
-      for (let i = -5; i <= 5; i += 1) {
-        const off = i * 0.09;
-        const pN = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.028, 0.14), shared.metalMat);
-        pN.position.set(off, 0.022, -0.64);
+      for (let i = -9; i <= 9; i += 1) {
+        const off = i * 0.055;
+        const pN = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.024, 0.12), shared.metalMat);
+        pN.position.set(off, 0.02, -0.62);
         const pS = pN.clone();
-        pS.position.z = 0.64;
-        const pW = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.038), shared.metalMat);
-        pW.position.set(-0.64, 0.022, off);
+        pS.position.z = 0.62;
+        const pW = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.024, 0.026), shared.metalMat);
+        pW.position.set(-0.62, 0.02, off);
         const pE = pW.clone();
-        pE.position.x = 0.64;
+        pE.position.x = 0.62;
         g.add(pN, pS, pW, pE);
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, {
+            w: 512,
+            h: 512,
+            bg: '#1c2028',
+            fg: '#cbd5e1',
+            font: 'bold 42px monospace',
+            lineGap: 68,
+            pinDot: 'tr',
+          }),
+          1.08,
+          1.08,
+          0.123
+        );
       }
       break;
     }
     case 'crystal': {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.1, 0.28), shared.metalMat);
-      base.position.set(0, 0.06, 0);
-      g.add(base);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.22), shared.aluCanMat);
-      top.position.set(0, 0.12, 0);
-      g.add(top);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.095, 0.25), shared.darkMetalMat);
+      body.position.set(0, 0.055, 0);
+      g.add(body);
+      for (const sx of [-0.19, 0.19]) {
+        for (const sz of [-0.09, 0.09]) {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.07), shared.goldMat);
+          pad.position.set(sx, 0.02, sz);
+          g.add(pad);
+        }
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 128, bg: '#20242c', fg: '#d1d5db', font: 'bold 34px monospace' }),
+          0.42,
+          0.22,
+          0.105
+        );
+      }
       break;
     }
     case 'ldo_sot223': {
       const tab = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.14), shared.metalMat);
       tab.position.set(0, 0.02, -0.2);
       g.add(tab);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.28), shared.epoxyMat);
-      body.position.set(0, 0.07, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 0.28), shared.epoxyMat);
+      body.position.set(0, 0.068, 0);
       g.add(body);
       for (const lx of [-0.16, 0, 0.16]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.14), shared.metalMat);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.028, 0.14), shared.metalMat);
         leg.position.set(lx, 0.02, 0.19);
         g.add(leg);
       }
-      break;
-    }
-    case 'sot23_5': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.18), shared.epoxyMat);
-      body.position.set(0, 0.055, 0);
-      g.add(body);
-      for (const lx of [-0.09, 0, 0.09]) {
-        const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.025, 0.08), shared.metalMat);
-        l1.position.set(lx, 0.02, 0.12);
-        g.add(l1);
-      }
-      for (const lx of [-0.09, 0.09]) {
-        const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.025, 0.08), shared.metalMat);
-        l2.position.set(lx, 0.02, -0.12);
-        g.add(l2);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 160, bg: '#151920', fg: '#cbd5e1', font: 'bold 44px monospace' }),
+          0.44,
+          0.24,
+          0.125
+        );
       }
       break;
     }
     case 'ecap_lg': {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.08, 1.06), shared.epoxyMat);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.96), shared.epoxyMat);
       base.position.set(0, 0.04, 0);
       g.add(base);
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 1.12, 24), shared.aluCanMat);
-      can.position.set(0, 0.64, 0);
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.96, 28), shared.aluCanMat);
+      can.position.set(0, 0.56, 0);
       can.castShadow = true;
       g.add(can);
-      // Polarity black crescent marker bar
-      const pol = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.72), shared.epoxyMat);
-      pol.position.set(-0.24, 1.21, 0);
-      g.add(pol);
-      // Silicone vibration anchor bead at base
-      const glue = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), shared.siliconeMat);
-      glue.scale.set(1.2, 0.65, 1.1);
-      glue.position.set(0.44, 0.14, 0.36);
+      if (part.marking) {
+        const capTex = makeLabelTexture(part.marking, {
+          w: 256,
+          h: 256,
+          fg: '#1e293b',
+          font: 'bold 40px monospace',
+          lineGap: 52,
+          round: true,
+        });
+        extraTextures.push(capTex);
+        const capTop = new THREE.Mesh(
+          new THREE.CircleGeometry(0.445, 28),
+          new THREE.MeshBasicMaterial({ map: capTex })
+        );
+        capTop.rotation.x = -Math.PI / 2;
+        capTop.rotation.z = Math.PI / 2;
+        capTop.position.y = 1.044;
+        g.add(capTop);
+      }
+      // Realistic white silicone anti-vibration bead hugging the upper rim of the cap bank
+      const glue = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10), shared.siliconeMat);
+      glue.scale.set(1.45, 0.55, 0.85);
+      glue.position.set(0, 0.14, -0.44);
       g.add(glue);
       break;
     }
@@ -489,147 +936,200 @@ function buildCompositePart(
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.56), shared.epoxyMat);
       base.position.set(0, 0.03, 0);
       g.add(base);
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.62, 20), shared.aluCanMat);
-      can.position.set(0, 0.37, 0);
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.56, 24), shared.aluCanMat);
+      can.position.set(0, 0.34, 0);
       can.castShadow = true;
       g.add(can);
+      if (part.marking) {
+        const capTex = makeLabelTexture(part.marking, {
+          w: 256,
+          h: 256,
+          fg: '#1e293b',
+          font: 'bold 44px monospace',
+          lineGap: 54,
+          round: true,
+        });
+        extraTextures.push(capTex);
+        const capTop = new THREE.Mesh(
+          new THREE.CircleGeometry(0.255, 24),
+          new THREE.MeshBasicMaterial({ map: capTex })
+        );
+        capTop.rotation.x = -Math.PI / 2;
+        capTop.rotation.z = -Math.PI / 2;
+        capTop.position.y = 0.624;
+        g.add(capTop);
+      }
       break;
     }
     case 'inductor': {
-      const core = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.56, 0.95), shared.ferriteMat);
-      core.position.set(0, 0.3, 0);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.44, 0.84), shared.ferriteLightMat);
+      core.position.set(0, 0.24, 0);
       core.castShadow = true;
       g.add(core);
-      const padL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.65), shared.metalMat);
-      padL.position.set(-0.46, 0.03, 0);
+      const padL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.58), shared.metalMat);
+      padL.position.set(-0.4, 0.03, 0);
       const padR = padL.clone();
-      padR.position.x = 0.46;
+      padR.position.x = 0.4;
       g.add(padL, padR);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, {
+            w: 256,
+            h: 256,
+            bg: '#8a9199',
+            fg: '#374151',
+            font: 'bold 42px monospace',
+            lineGap: 58,
+          }),
+          0.78,
+          0.78,
+          0.464,
+          Math.PI / 2
+        );
+      }
+      break;
+    }
+    case 'inductor_sm': {
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.32), shared.ferriteMat);
+      core.position.set(0, 0.09, 0);
+      g.add(core);
       break;
     }
     case 'transformer': {
-      // WE 760390014 Push-Pull SMD Transformer
-      const bobbin = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.72), shared.epoxyMat);
-      bobbin.position.set(0, 0.1, 0);
+      const bobbin = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.14, 0.64), shared.epoxyMat);
+      bobbin.position.set(0, 0.08, 0);
       g.add(bobbin);
-      const core = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.38, 0.64), shared.ferriteMat);
-      core.position.set(0, 0.35, 0);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.34, 0.58), shared.epoxyMat);
+      core.position.set(0, 0.3, 0);
       core.castShadow = true;
       g.add(core);
-      for (const lx of [-0.26, 0, 0.26]) {
-        for (const lz of [-0.42, 0.42]) {
-          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.16), shared.metalMat);
-          pin.position.set(lx, 0.03, lz);
+      for (const lx of [-0.24, 0, 0.24]) {
+        for (const lz of [-0.36, 0.36]) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.14), shared.metalMat);
+          pin.position.set(lx, 0.025, lz);
           g.add(pin);
         }
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, {
+            w: 256,
+            h: 192,
+            bg: '#16181e',
+            fg: '#e5e7eb',
+            font: 'bold 34px monospace',
+            lineGap: 48,
+          }),
+          0.66,
+          0.52,
+          0.474
+        );
       }
       break;
     }
     case 'opto_so4': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.34), shared.whitePlasticMat);
-      body.position.set(0, 0.09, 0);
+      // Verified BLACK epoxy Toshiba TLP293 (235 / P293 BLTB)
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.125, 0.28), shared.epoxyGlossMat);
+      body.position.set(0, 0.08, 0);
       g.add(body);
       for (const lx of [-0.1, 0.1]) {
-        for (const lz of [-0.22, 0.22]) {
-          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.03, 0.12), shared.metalMat);
+        for (const lz of [-0.19, 0.19]) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.028, 0.11), shared.metalMat);
           pin.position.set(lx, 0.02, lz);
           g.add(pin);
         }
       }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, {
+            w: 256,
+            h: 160,
+            bg: '#12151a',
+            fg: '#cbd5e1',
+            font: 'bold 34px monospace',
+            lineGap: 50,
+          }),
+          0.35,
+          0.25,
+          0.145
+        );
+      }
       break;
     }
     case 'header_2x10': {
-      const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 1.56), shared.epoxyMat);
-      shroud.position.set(0, 0.17, 0);
-      shroud.castShadow = true;
-      g.add(shroud);
+      // Half-shrouded black 2x10 header with bright gold pins
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 1.62), shared.epoxyMat);
+      base.position.set(0, 0.06, 0);
+      g.add(base);
+      const wall1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 1.62), shared.epoxyMat);
+      wall1.position.set(-0.2, 0.24, 0);
+      const wall2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 1.62), shared.epoxyMat);
+      wall2.position.set(0.2, 0.24, 0);
+      const end1 = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 0.08), shared.epoxyMat);
+      end1.position.set(0, 0.24, -0.78);
+      const end2 = end1.clone();
+      end2.position.z = 0.78;
+      g.add(wall1, wall2, end1, end2);
+
       for (let r = 0; r < 10; r++) {
-        for (const cx of [-0.09, 0.09]) {
-          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.56, 0.038), shared.goldMat);
-          pin.position.set(cx, 0.32, -0.63 + r * 0.14);
+        for (const cx of [-0.085, 0.085]) {
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.56, 0.036), shared.goldMat);
+          pin.position.set(cx, 0.3, -0.64 + r * 0.142);
           g.add(pin);
         }
       }
       break;
     }
     case 'usb_micro': {
-      const shell = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.26, 0.52), shared.metalMat);
-      shell.position.set(0, 0.14, 0);
+      const shell = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.48), shared.metalMat);
+      shell.position.set(0, 0.12, 0);
       shell.castShadow = true;
       g.add(shell);
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.08), shared.epoxyMat);
-      mouth.position.set(0, 0.14, 0.24);
+      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.08), shared.epoxyMat);
+      mouth.position.set(0, 0.12, 0.22);
       g.add(mouth);
       break;
     }
     case 'jst_white': {
-      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.3, 0.42), shared.whitePlasticMat);
-      housing.position.set(0, 0.15, 0);
-      housing.castShadow = true;
-      g.add(housing);
-      for (const lx of [-0.14, 0, 0.14]) {
-        const pin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), shared.goldMat);
-        pin.position.set(lx, 0.14, 0.04);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.32, 0.08), shared.whitePlasticMat);
+      back.position.set(0, 0.16, -0.18);
+      const left = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.32, 0.42), shared.whitePlasticMat);
+      left.position.set(-0.3, 0.16, 0);
+      const right = left.clone();
+      right.position.x = 0.3;
+      const floorP = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.42), shared.whitePlasticMat);
+      floorP.position.set(0, 0.04, 0);
+      g.add(back, left, right, floorP);
+      for (const lx of [-0.18, -0.09, 0, 0.09, 0.18]) {
+        const pin = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.22, 0.025), shared.goldMat);
+        pin.position.set(lx, 0.15, 0.04);
         g.add(pin);
       }
       break;
     }
     case 'edge_pad': {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 24), shared.solderMat);
-      pad.position.set(0, 0.02, 0);
+      const isWire = part.id === 'pad-v' || part.id === 'pad-b' || part.id === 'pad-n';
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.035, 22), shared.solderMat);
+      pad.position.set(0, 0.018, 0);
       g.add(pad);
-      if (part.id === 'pad-3') {
-        // Solder mound showing overheating / bridge anchor
-        const mound = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), shared.solderMat);
-        mound.scale.set(1.15, 0.55, 1.15);
-        mound.position.set(0, 0.08, 0);
+      if (isWire) {
+        const mound = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 10), shared.solderMat);
+        mound.scale.set(1.1, 0.58, 1.1);
+        mound.position.set(0, 0.06, 0);
         g.add(mound);
-      }
-      break;
-    }
-    case 'jumper_fault': {
-      // Curved black heat-shrink shorting jumper bridge from Pad 3 (-1.67) over Pad 4 (0) to Pad N (+1.66)
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-1.67, 0.1, 0),
-        new THREE.Vector3(-1.35, 0.56, -0.04),
-        new THREE.Vector3(0, 0.68, -0.05),
-        new THREE.Vector3(1.35, 0.56, -0.04),
-        new THREE.Vector3(1.66, 0.1, 0),
-      ]);
-      const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.095, 12, false), shared.epoxyMat);
-      wire.castShadow = true;
-      g.add(wire);
-      // Red danger stripes on the heat-shrink sleeve
-      for (const t of [0.35, 0.5, 0.65]) {
-        const pt = curve.getPoint(t);
-        const ring = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), shared.faultRedMat);
-        ring.scale.set(0.6, 1, 1);
-        ring.position.copy(pt);
+      } else if (part.id === 'pad-4') {
+        // Plated through-hole ring visible in Photo 4
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.17, 20), shared.goldMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.04;
         g.add(ring);
       }
       break;
     }
-    case 'ic_fault': {
-      // Suspect charred/glossy black SMD IC under right shunt
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.36), shared.charredMat);
-      body.position.set(0, 0.055, 0);
+    case 'sot23_5': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.18), shared.epoxyMat);
+      body.position.set(0, 0.05, 0);
       g.add(body);
-      // Blister/glossy defect bubble
-      const blister = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), shared.faultRedMat);
-      blister.scale.set(1.2, 0.4, 1.0);
-      blister.position.set(0.03, 0.11, -0.02);
-      g.add(blister);
-      break;
-    }
-    case 'ic_hidden': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.56), shared.epoxyMat);
-      body.position.set(0, 0.06, 0);
-      g.add(body);
-      // Grey thermal paste smear partially covering it
-      const paste = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), shared.siliconeMat);
-      paste.scale.set(1.25, 0.25, 0.9);
-      paste.position.set(0.12, 0.14, 0.08);
-      g.add(paste);
       break;
     }
   }
@@ -644,13 +1144,12 @@ export default function Pcb3dViewer({
   onInspectComponentInSchematic,
 }: Pcb3dViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [selectedPartId, setSelectedPartId] = useState<string | null>('br-short-01');
+  const [selectedPartId, setSelectedPartId] = useState<string | null>('u-mcu');
   const [hoverInfo, setHoverInfo] = useState<{ label: string; designator: string } | null>(null);
   const [preset, setPreset] = useState<CameraPresetId>('iso');
   const [explode, setExplode] = useState(0);
-  const [showThermalPads, setShowThermalPads] = useState(true);
-  const [showFaultMarkers, setShowFaultMarkers] = useState(true);
-  const [showStatusRings, setShowStatusRings] = useState(true);
+  const [showThermalPaste, setShowThermalPaste] = useState(true);
+  const [showStatusRings, setShowStatusRings] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   const [webglError, setWebglError] = useState<string | null>(null);
 
@@ -664,13 +1163,11 @@ export default function Pcb3dViewer({
     return doc.components[selectedPart.componentId] || null;
   }, [doc.components, selectedPart]);
 
-  // Refs synced to Three.js scene loop without re-creating renderer
   const sceneCtrlRef = useRef<{
     setCameraPreset: (id: CameraPresetId) => void;
     focusPart: (part: PcbPartSpec) => void;
     setExplodeTarget: (val: number) => void;
     setThermalVisible: (v: boolean) => void;
-    setFaultVisible: (v: boolean) => void;
     setStatusRingsVisible: (v: boolean) => void;
     setSelectedId: (id: string | null) => void;
     setThemeDark: (dark: boolean) => void;
@@ -689,7 +1186,6 @@ export default function Pcb3dViewer({
         return;
       }
 
-      // Detect software WebGL strictly for rendering cost tuning (never change scene content)
       const dbg = testGl.getExtension('WEBGL_debug_renderer_info');
       const rendererStr = dbg ? String(testGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
       const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
@@ -702,7 +1198,7 @@ export default function Pcb3dViewer({
       renderer.setSize(container.clientWidth || 800, container.clientHeight || 560);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.1;
       renderer.shadowMap.enabled = !isSoftwareGl;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       container.innerHTML = '';
@@ -711,19 +1207,18 @@ export default function Pcb3dViewer({
       const scene = new THREE.Scene();
       const bgHex = isDark ? 0x0b1019 : 0xeef2f6;
       scene.background = new THREE.Color(bgHex);
-      scene.fog = new THREE.Fog(bgHex, 18, 38);
+      scene.fog = new THREE.Fog(bgHex, 20, 42);
 
-      // Studio environment reflections (PMREM + RoomEnvironment) on every device
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       const envRT = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.72;
+      scene.environmentIntensity = 0.78;
       roomEnv.dispose();
       pmrem.dispose();
 
       const camera = new THREE.PerspectiveCamera(
-        38,
+        36,
         (container.clientWidth || 800) / (container.clientHeight || 560),
         0.1,
         100
@@ -733,23 +1228,22 @@ export default function Pcb3dViewer({
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.07;
-      controls.minDistance = 2.6;
-      controls.maxDistance = 18;
-      controls.maxPolarAngle = Math.PI; // Allow orbiting cleanly underneath to view Controller side!
-      controls.target.set(0, 0, 0);
+      controls.minDistance = 2.4;
+      controls.maxDistance = 19;
+      controls.maxPolarAngle = Math.PI;
+      controls.target.set(...CAMERA_PRESETS.iso.target);
       controls.update();
 
-      // Lighting rig: warm key light + cool sky/ground fill + crisp rim light
-      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.95);
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x475569, 1.0);
       scene.add(hemiLight);
 
-      const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.0);
-      keyLight.position.set(7, 11, 6);
+      const keyLight = new THREE.DirectionalLight(0xfff7e6, 2.0);
+      keyLight.position.set(7, 12, 6);
       keyLight.castShadow = !isSoftwareGl;
       keyLight.shadow.mapSize.set(1024, 1024);
       keyLight.shadow.camera.near = 2;
-      keyLight.shadow.camera.far = 26;
-      const d = 6.5;
+      keyLight.shadow.camera.far = 28;
+      const d = 7;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d;
@@ -758,12 +1252,12 @@ export default function Pcb3dViewer({
       keyLight.shadow.normalBias = 0.02;
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
-      rimLight.position.set(-7, -8, -5);
-      scene.add(rimLight);
+      const botLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
+      botLight.position.set(-6, -11, -4);
+      scene.add(botLight);
 
-      // Grounding bench shadow receiver plane (sits below bottom-side caps)
-      const floorGeo = new THREE.PlaneGeometry(42, 42);
+      // Subtle bench plane beneath PCB
+      const floorGeo = new THREE.PlaneGeometry(46, 46);
       const floorMat = new THREE.MeshStandardMaterial({
         color: isDark ? 0x0f1623 : 0xdce3ec,
         roughness: 0.92,
@@ -771,154 +1265,181 @@ export default function Pcb3dViewer({
       });
       const floor = new THREE.Mesh(floorGeo, floorMat);
       floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -2.45;
+      floor.position.y = -2.25;
       floor.receiveShadow = true;
       scene.add(floor);
 
-      // Soft contact shadow decal directly beneath PCB
       const shCanvas = document.createElement('canvas');
       shCanvas.width = 256;
       shCanvas.height = 256;
       const sctx = shCanvas.getContext('2d')!;
       const grad = sctx.createRadialGradient(128, 128, 22, 128, 128, 124);
-      grad.addColorStop(0, 'rgba(2, 6, 23, 0.34)');
-      grad.addColorStop(0.7, 'rgba(2, 6, 23, 0.1)');
+      grad.addColorStop(0, 'rgba(2, 6, 23, 0.3)');
+      grad.addColorStop(0.7, 'rgba(2, 6, 23, 0.08)');
       grad.addColorStop(1, 'rgba(2, 6, 23, 0)');
       sctx.fillStyle = grad;
       sctx.fillRect(0, 0, 256, 256);
       const shTex = new THREE.CanvasTexture(shCanvas);
       const shPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(11.5, 8.6),
+        new THREE.PlaneGeometry(12.2, 8.2),
         new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false })
       );
       shPlane.rotation.x = -Math.PI / 2;
-      shPlane.position.y = -2.44;
+      shPlane.position.y = -2.24;
       scene.add(shPlane);
 
-      // Procedural Board Textures
-      const powerTex = createPowerSideTexture();
+      // High-res accurate dual-sided PCB silhouette & textures
       const ctrlTex = createControllerSideTexture();
+      const powerTex = createPowerSideTexture();
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
-      powerTex.anisotropy = maxAniso;
       ctrlTex.anisotropy = maxAniso;
+      powerTex.anisotropy = maxAniso;
 
       const boardEdgeMat = new THREE.MeshStandardMaterial({
-        color: 0x3b4d3b,
+        color: 0x3b583e,
         roughness: 0.72,
-        metalness: 0.08,
+        metalness: 0.06,
       });
-      const boardTopMat = new THREE.MeshStandardMaterial({
-        map: powerTex,
-        roughness: 0.42,
-        metalness: 0.12,
-      });
-      const boardBotMat = new THREE.MeshStandardMaterial({
+      const boardCtrlMat = new THREE.MeshStandardMaterial({
         map: ctrlTex,
-        roughness: 0.44,
-        metalness: 0.1,
+        roughness: 0.36,
+        metalness: 0.14,
+      });
+      const boardPowerMat = new THREE.MeshStandardMaterial({
+        map: powerTex,
+        roughness: 0.38,
+        metalness: 0.14,
       });
 
-      const boardMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(PCB_BOARD_W, PCB_BOARD_T, PCB_BOARD_D),
-        [boardEdgeMat, boardEdgeMat, boardTopMat, boardBotMat, boardEdgeMat, boardEdgeMat]
-      );
+      const boardGeo = buildAccuratePcbGeometry();
+      const boardMesh = new THREE.Mesh(boardGeo, [boardEdgeMat, boardCtrlMat, boardPowerMat]);
       boardMesh.castShadow = true;
       boardMesh.receiveShadow = true;
       scene.add(boardMesh);
 
-      // Shared PBR Materials for PCB parts
       const shared = {
-        epoxyMat: new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.56, metalness: 0.06 }),
-        metalMat: new THREE.MeshStandardMaterial({ color: 0xc9d1d9, roughness: 0.24, metalness: 0.9 }),
-        goldMat: new THREE.MeshStandardMaterial({ color: 0xdcb347, roughness: 0.26, metalness: 0.92 }),
-        copperMat: new THREE.MeshStandardMaterial({ color: 0xc97b42, roughness: 0.28, metalness: 0.88 }),
-        solderMat: new THREE.MeshStandardMaterial({ color: 0xbac4ce, roughness: 0.34, metalness: 0.82 }),
-        ceramicMat: new THREE.MeshStandardMaterial({ color: 0x9c6438, roughness: 0.42, metalness: 0.05 }),
-        whitePlasticMat: new THREE.MeshStandardMaterial({ color: 0xe9ecf0, roughness: 0.55, metalness: 0.02 }),
-        faultRedMat: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.08 }),
-        charredMat: new THREE.MeshStandardMaterial({ color: 0x231615, roughness: 0.22, metalness: 0.16 }),
+        epoxyMat: new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.54, metalness: 0.06 }),
+        epoxyGlossMat: new THREE.MeshStandardMaterial({ color: 0x111419, roughness: 0.32, metalness: 0.08 }),
+        metalMat: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.9 }),
+        darkMetalMat: new THREE.MeshStandardMaterial({ color: 0x333942, roughness: 0.28, metalness: 0.8 }),
+        goldMat: new THREE.MeshStandardMaterial({ color: 0xe0b649, roughness: 0.24, metalness: 0.92 }),
+        copperMat: new THREE.MeshStandardMaterial({ color: 0xbe7b46, roughness: 0.32, metalness: 0.85 }),
+        solderMat: new THREE.MeshStandardMaterial({ color: 0xc0cad4, roughness: 0.3, metalness: 0.84 }),
+        ceramicMat: new THREE.MeshStandardMaterial({ color: 0xa26c3f, roughness: 0.44, metalness: 0.04 }),
+        tantalumMat: new THREE.MeshStandardMaterial({ color: 0xe2c374, roughness: 0.46, metalness: 0.05 }),
+        whitePlasticMat: new THREE.MeshStandardMaterial({ color: 0xeeece4, roughness: 0.52, metalness: 0.02 }),
         siliconeMat: new THREE.MeshStandardMaterial({
-          color: 0xd6d3d1,
-          roughness: 0.65,
+          color: 0xeae6d8,
+          roughness: 0.72,
           metalness: 0.0,
           transparent: true,
-          opacity: 0.86,
+          opacity: 0.88,
         }),
-        ferriteMat: new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.68, metalness: 0.2 }),
-        aluCanMat: new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.22, metalness: 0.88 }),
+        ferriteMat: new THREE.MeshStandardMaterial({ color: 0x2f343d, roughness: 0.65, metalness: 0.16 }),
+        ferriteLightMat: new THREE.MeshStandardMaterial({ color: 0x8a9199, roughness: 0.58, metalness: 0.22 }),
+        aluCanMat: new THREE.MeshStandardMaterial({ color: 0xd9e1e8, roughness: 0.22, metalness: 0.9 }),
       };
 
-      // Stator Phase Wires V (Green), B (White), N (Black) curving out from top power edge
+      const thermalPasteMat = new THREE.MeshStandardMaterial({
+        color: 0x9ca1a6,
+        roughness: 0.84,
+        metalness: 0.02,
+      });
+
+      // Stator Phase Wires V (Green), B (White), N (Black XLPE) emerging from left Power Side edge
       const wireDefs = [
-        { x: -2.0, color: 0x16a34a },
-        { x: 0, color: 0xf8fafc },
-        { x: 2.0, color: 0x18181b },
+        { z: 1.0, color: 0x059669 }, // V - Green
+        { z: 0.1, color: 0xf8fafc }, // B - White
+        { z: -0.82, color: 0x18181b }, // N - Black
       ];
       for (const wd of wireDefs) {
         const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(wd.x, PCB_BOARD_T / 2 + 0.04, -2.55),
-          new THREE.Vector3(wd.x, PCB_BOARD_T / 2 + 0.28, -3.1),
-          new THREE.Vector3(wd.x + (wd.x === 0 ? 0.08 : wd.x * 0.1), PCB_BOARD_T / 2 + 0.08, -3.72),
+          new THREE.Vector3(-3.62, -PCB_BOARD_T / 2 - 0.03, wd.z),
+          new THREE.Vector3(-4.2, -PCB_BOARD_T / 2 - 0.2, wd.z + 0.04),
+          new THREE.Vector3(-4.85, -PCB_BOARD_T / 2 - 0.04, wd.z + 0.18),
         ]);
-        const wireMat = new THREE.MeshStandardMaterial({ color: wd.color, roughness: 0.52, metalness: 0.05 });
-        const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.11, 12, false), wireMat);
+        const wireMat = new THREE.MeshStandardMaterial({ color: wd.color, roughness: 0.5, metalness: 0.04 });
+        const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.105, 12, false), wireMat);
         wireMesh.castShadow = true;
         scene.add(wireMesh);
       }
 
-      // Build clickable PCB parts
-      const partGroups = new Map<string, { group: THREE.Group; baseY: number; lift: number; spec: PcbPartSpec; ring: THREE.Mesh }>();
+      // Build clickable PCB parts & optional irregular grey thermal paste smears
+      const extraTextures: THREE.Texture[] = [];
+      const partGroups = new Map<
+        string,
+        { group: THREE.Group; baseY: number; lift: number; spec: PcbPartSpec; ring: THREE.Mesh }
+      >();
       const pickMeshes: THREE.Object3D[] = [];
-      const faultMeshes: THREE.Object3D[] = [];
       const statusRingMeshes: THREE.Mesh[] = [];
+      const thermalPasteItems: Array<{ mesh: THREE.Mesh; baseY: number; lift: number }> = [];
 
       for (const spec of PCB_PARTS) {
-        const group = buildCompositePart(spec, shared);
-        const dirY = spec.side === 'power' ? 1 : -1;
+        const group = buildCompositePart(spec, shared, extraTextures);
+        const dirY = spec.side === 'controller' ? 1 : -1;
         const baseY = dirY * (PCB_BOARD_T / 2);
         group.position.set(spec.x, baseY, spec.z);
         group.rotation.y = spec.rotY || 0;
-        if (spec.side === 'controller') {
+        if (spec.side === 'power') {
           group.rotation.x = Math.PI;
         }
         scene.add(group);
 
-        // Thin status outline ring resting just above board face
-        const ringGeo = new THREE.RingGeometry(0.42, 0.47, 28);
+        // Realistic irregular grey thermal paste cap over D2PAK MOSFETs (toggleable!)
+        if (spec.hasThermalPaste) {
+          const pasteShape = new THREE.Shape();
+          pasteShape.moveTo(-0.31, -0.22);
+          pasteShape.lineTo(0.28, -0.24);
+          pasteShape.lineTo(0.32, 0.18);
+          pasteShape.lineTo(0.16, 0.25);
+          pasteShape.lineTo(-0.27, 0.21);
+          pasteShape.closePath();
+          const pasteGeo = new THREE.ExtrudeGeometry(pasteShape, {
+            depth: 0.055,
+            bevelEnabled: true,
+            bevelThickness: 0.015,
+            bevelSize: 0.015,
+            bevelSegments: 2,
+          });
+          pasteGeo.rotateX(Math.PI / 2);
+          const pasteMesh = new THREE.Mesh(pasteGeo, thermalPasteMat);
+          const pBaseY = baseY - 0.19;
+          pasteMesh.position.set(spec.x, pBaseY, spec.z);
+          pasteMesh.rotation.y = spec.rotY || 0;
+          scene.add(pasteMesh);
+          thermalPasteItems.push({ mesh: pasteMesh, baseY: pBaseY, lift: (spec.explodeLift || 0.3) + 0.38 });
+        }
+
+        const ringGeo = new THREE.RingGeometry(0.42, 0.46, 28);
         const ringColor = STATUS_HEX[spec.status] || 0x64748b;
         const ringMat = new THREE.MeshBasicMaterial({
           color: ringColor,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: spec.status === 'FAULT' ? 0.92 : 0.48,
+          opacity: 0.65,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(spec.x, baseY + dirY * 0.015, spec.z);
+        ring.position.set(spec.x, baseY + dirY * 0.014, spec.z);
         const ringScale =
-          spec.kind === 'jumper_fault'
-            ? [4.1, 0.95, 1]
-            : spec.kind === 'tqfp100'
+          spec.kind === 'tqfp100'
             ? [1.85, 1.85, 1]
             : spec.kind === 'header_2x10'
             ? [0.95, 2.0, 1]
             : spec.kind === 'ecap_lg'
-            ? [1.3, 1.3, 1]
+            ? [1.28, 1.28, 1]
             : spec.kind === 'd2pak'
-            ? [1.28, 1.18, 1]
+            ? [1.18, 1.1, 1]
+            : spec.kind === 'inductor'
+            ? [1.22, 1.22, 1]
             : spec.kind === 'transformer'
-            ? [1.35, 1.18, 1]
+            ? [1.25, 1.1, 1]
             : [0.85, 0.85, 1];
         ring.scale.set(ringScale[0], ringScale[1], ringScale[2]);
+        ring.visible = false;
         scene.add(ring);
         statusRingMeshes.push(ring);
 
-        if (spec.isFaultMarker) {
-          faultMeshes.push(ring);
-          if (spec.kind === 'jumper_fault') faultMeshes.push(group);
-        }
-
-        // Invisible click proxy box covering component bounds cleanly for accurate raycasting
         group.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             obj.userData.partId = spec.id;
@@ -931,43 +1452,25 @@ export default function Pcb3dViewer({
         partGroups.set(spec.id, { group, baseY, lift: spec.explodeLift || 0.25, spec, ring });
       }
 
-      // Toggleable grey thermal pads on Power side (+Y)
-      const thermalGroup = new THREE.Group();
-      const thermalMat = new THREE.MeshStandardMaterial({
-        color: 0x9ca3af,
-        roughness: 0.78,
-        metalness: 0.02,
-        transparent: true,
-        opacity: 0.54,
-      });
-      const thermalItems: Array<{ mesh: THREE.Mesh; baseY: number }> = [];
-      for (const tp of THERMAL_PAD_RECTS) {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(tp.w, 0.14, tp.d), thermalMat);
-        const baseY = PCB_BOARD_T / 2 + 0.34;
-        mesh.position.set(tp.x, baseY, tp.z);
-        thermalGroup.add(mesh);
-        thermalItems.push({ mesh, baseY });
-      }
-      scene.add(thermalGroup);
-
-      // Highlight box helper for selected part
-      let activeHighlightId: string | null = 'br-short-01';
-      const applyHighlight = () => {
+      let activeHighlightId: string | null = 'u-mcu';
+      let statusRingsVisible = false;
+      const syncHighlightAndRings = () => {
         for (const [id, item] of partGroups.entries()) {
           const isSel = id === activeHighlightId;
           const mat = item.ring.material as THREE.MeshBasicMaterial;
           if (isSel) {
             mat.color.setHex(0x2563eb);
-            mat.opacity = 1.0;
+            mat.opacity = 0.92;
+            item.ring.visible = true;
           } else {
             mat.color.setHex(STATUS_HEX[item.spec.status] || 0x64748b);
-            mat.opacity = item.spec.status === 'FAULT' ? 0.92 : 0.45;
+            mat.opacity = 0.55;
+            item.ring.visible = statusRingsVisible;
           }
         }
       };
-      applyHighlight();
+      syncHighlightAndRings();
 
-      // Pre-allocated animation state & on-demand coalesced rendering loop
       let rafId = 0;
       let timerId = 0;
       let disposed = false;
@@ -985,11 +1488,11 @@ export default function Pcb3dViewer({
 
       const updateExplodePositions = (val: number) => {
         for (const item of partGroups.values()) {
-          const dirY = item.spec.side === 'power' ? 1 : -1;
+          const dirY = item.spec.side === 'controller' ? 1 : -1;
           item.group.position.y = item.baseY + dirY * item.lift * val * 1.45;
         }
-        for (const tp of thermalItems) {
-          tp.mesh.position.y = tp.baseY + 1.35 * val;
+        for (const tp of thermalPasteItems) {
+          tp.mesh.position.y = tp.baseY - tp.lift * val * 1.45;
         }
       };
 
@@ -1038,7 +1541,8 @@ export default function Pcb3dViewer({
         if (keepGoing) {
           if (isSoftwareGl) {
             const gl = renderer.getContext() as WebGL2RenderingContext;
-            const sync = typeof gl.fenceSync === 'function' ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+            const sync =
+              typeof gl.fenceSync === 'function' ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
             const poll = () => {
               if (disposed) return;
               if (sync) {
@@ -1069,7 +1573,6 @@ export default function Pcb3dViewer({
         isTransitioning = false;
       });
 
-      // Pointer raycasting for click selection and hover label
       let downPos = { x: 0, y: 0 };
       let lastHoverTs = 0;
 
@@ -1099,7 +1602,7 @@ export default function Pcb3dViewer({
         if (hit) {
           setSelectedPartId(hit.id);
           activeHighlightId = hit.id;
-          applyHighlight();
+          syncHighlightAndRings();
           requestRender();
         }
       };
@@ -1133,16 +1636,6 @@ export default function Pcb3dViewer({
       const ro = new ResizeObserver(onResize);
       ro.observe(container);
 
-      let faultMarkersVisible = true;
-      let statusRingsVisible = true;
-      const syncRingVisibility = () => {
-        for (const r of statusRingMeshes) {
-          const isFault = r.userData.partId === 'br-short-01' || r.userData.partId === 'u-sh-fault';
-          r.visible = statusRingsVisible || (faultMarkersVisible && isFault);
-        }
-      };
-
-      // Expose imperative controllers
       sceneCtrlRef.current = {
         setCameraPreset: (id) => {
           const p = CAMERA_PRESETS[id];
@@ -1152,9 +1645,9 @@ export default function Pcb3dViewer({
           requestRender();
         },
         focusPart: (part) => {
-          const dirY = part.side === 'power' ? 1 : -1;
+          const dirY = part.side === 'controller' ? 1 : -1;
           camGoalTarget.set(part.x, dirY * 0.25, part.z);
-          camGoalPos.set(part.x + 1.4, dirY * 4.2, part.z + (part.z < 0 ? -2.8 : 2.8));
+          camGoalPos.set(part.x + 1.2, dirY * 3.8, part.z + (part.z < 0 ? -2.4 : 2.4));
           isTransitioning = true;
           requestRender();
         },
@@ -1163,29 +1656,23 @@ export default function Pcb3dViewer({
           requestRender();
         },
         setThermalVisible: (v) => {
-          thermalGroup.visible = v;
-          requestRender();
-        },
-        setFaultVisible: (v) => {
-          faultMarkersVisible = v;
-          for (const m of faultMeshes) m.visible = v;
-          syncRingVisibility();
+          for (const tp of thermalPasteItems) tp.mesh.visible = v;
           requestRender();
         },
         setStatusRingsVisible: (v) => {
           statusRingsVisible = v;
-          syncRingVisibility();
+          syncHighlightAndRings();
           requestRender();
         },
         setSelectedId: (id) => {
           activeHighlightId = id;
-          applyHighlight();
+          syncHighlightAndRings();
           requestRender();
         },
         setThemeDark: (dark) => {
           const nextBg = dark ? 0x0b1019 : 0xeef2f6;
           scene.background = new THREE.Color(nextBg);
-          scene.fog = new THREE.Fog(nextBg, 18, 38);
+          scene.fog = new THREE.Fog(nextBg, 20, 42);
           floorMat.color.setHex(dark ? 0x0f1623 : 0xdce3ec);
           requestRender();
         },
@@ -1211,8 +1698,9 @@ export default function Pcb3dViewer({
             for (const m of mats) m?.dispose();
           }
         });
-        powerTex.dispose();
+        for (const t of extraTextures) t.dispose();
         ctrlTex.dispose();
+        powerTex.dispose();
         shTex.dispose();
         envRT.dispose();
         renderer.dispose();
@@ -1233,12 +1721,8 @@ export default function Pcb3dViewer({
   }, [explode]);
 
   useEffect(() => {
-    sceneCtrlRef.current?.setThermalVisible(showThermalPads);
-  }, [showThermalPads]);
-
-  useEffect(() => {
-    sceneCtrlRef.current?.setFaultVisible(showFaultMarkers);
-  }, [showFaultMarkers]);
+    sceneCtrlRef.current?.setThermalVisible(showThermalPaste);
+  }, [showThermalPaste]);
 
   useEffect(() => {
     sceneCtrlRef.current?.setStatusRingsVisible(showStatusRings);
@@ -1259,14 +1743,14 @@ export default function Pcb3dViewer({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            תצוגת PCB אינטראקטיבית בתלת-ממד (דו-צדדי)
+            מודל תלת-ממד אינטראקטיבי (מבוסס צילומי הלוח)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono" dir="ltr">
-            Power Side: {doc.pcbCode} (+Y) · Controller Side: {doc.controllerLabel} (-Y)
+            Controller Side: {doc.controllerLabel} (+Y) · Power Side: {doc.pcbCode} (-Y)
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <span>גרור לסיבוב 360° (כולל הצד התחתון) · גלגלת לזום · לחץ על רכיב לפרטים</span>
+          <span>גרור לסיבוב 360° (כולל צד הכוח למטה) · גלגלת לזום · לחץ על רכיב לפרטים</span>
         </div>
       </div>
 
@@ -1278,7 +1762,7 @@ export default function Pcb3dViewer({
               <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto" />
               <div className="text-sm font-semibold text-slate-900 dark:text-white">{webglError}</div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                ניתן להמשיך לעבוד באופן מלא עם השרטוטים הדו-ממדיים (8 גיליונות) וכלים לאבחון תקלות.
+                ניתן להמשיך לעבוד באופן מלא עם השרטוטים הדו-ממדיים (8 גיליונות) וטבלאות האימות.
               </p>
             </div>
           </div>
@@ -1286,7 +1770,7 @@ export default function Pcb3dViewer({
           <div ref={containerRef} className="w-full h-full" />
         )}
 
-        {/* Lightweight Hover Label (bottom-left, never uses backdrop-blur over WebGL) */}
+        {/* Lightweight Hover Label */}
         {hoverInfo && !webglError && (
           <div className="absolute top-3 left-3 pointer-events-none px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-xs shadow-sm">
             <span className="font-mono font-bold text-blue-700 dark:text-blue-400" dir="ltr">
@@ -1297,13 +1781,13 @@ export default function Pcb3dViewer({
           </div>
         )}
 
-        {/* Selected Component Detail Card (top-right, solid/rgba surface, no backdrop-filter) */}
+        {/* Selected Component Detail Card */}
         {selectedPart && !webglError && (
           <div className="absolute top-3 right-3 w-[290px] max-w-[calc(100%-24px)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-3.5 shadow-md space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
-                  {selectedPart.designator} · {selectedPart.side === 'power' ? 'POWER SIDE' : 'CONTROLLER SIDE'}
+                  {selectedPart.designator} · {selectedPart.side === 'power' ? 'POWER SIDE (-Y)' : 'CONTROLLER SIDE (+Y)'}
                 </div>
                 <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug mt-0.5">
                   {selectedPart.label}
@@ -1327,7 +1811,7 @@ export default function Pcb3dViewer({
             </p>
 
             {linkedDocComp?.warning && (
-              <div className="p-2 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-[11px] text-red-800 dark:text-red-300">
+              <div className="p-2 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
                 {linkedDocComp.warning}
               </div>
             )}
@@ -1358,11 +1842,10 @@ export default function Pcb3dViewer({
           </div>
         )}
 
-        {/* Single Sleek Collapsible Bottom Control Dock (no backdrop-blur over WebGL) */}
+        {/* Single Sleek Collapsible Bottom Control Dock */}
         {!webglError && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[920px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-lg overflow-hidden">
             <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-              {/* Camera Presets */}
               <div className="flex flex-wrap items-center gap-1">
                 {(Object.keys(CAMERA_PRESETS) as CameraPresetId[]).map((id) => (
                   <button
@@ -1407,27 +1890,15 @@ export default function Pcb3dViewer({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowThermalPads((v) => !v)}
+                    onClick={() => setShowThermalPaste((v) => !v)}
                     className={`px-2.5 py-1 rounded border flex items-center gap-1.5 transition-colors ${
-                      showThermalPads
+                      showThermalPaste
                         ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100'
                         : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    <Thermometer className="w-3.5 h-3.5" />
-                    פדים תרמיים
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFaultMarkers((v) => !v)}
-                    className={`px-2.5 py-1 rounded border flex items-center gap-1.5 transition-colors ${
-                      showFaultMarkers
-                        ? 'bg-red-700 text-white border-red-700'
-                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    גשר ודגלי תקלה
+                    <Droplets className="w-3.5 h-3.5" />
+                    משחה תרמית
                   </button>
                   <button
                     type="button"

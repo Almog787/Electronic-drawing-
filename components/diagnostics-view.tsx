@@ -560,7 +560,7 @@ export default function DiagnosticsView({
                 required
                 value={flagDraft.code}
                 onChange={(e) => setFlagDraft({ ...flagDraft, code: e.target.value })}
-                placeholder="קוד (למשל FAULT-FLAG-03)"
+                placeholder="קוד (למשל NOTE-01)"
                 dir="ltr"
                 className="px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
               />

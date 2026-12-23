@@ -52,7 +52,7 @@ export function Sheet5McuCore(props: SheetRenderProps) {
         title="U_MCU: dsPIC33EP512MU810-E/PT"
         lines={[
           'Microchip 16-bit Motor Control DSC · TQFP-100',
-          'Supply: 3.0–3.6 VDC (3.3V from LD33) [VERIFIED]',
+          'Marking: 234113T · Supply: 3.0–3.6 VDC (LD33) [VERIFIED]',
           '',
           'Logical Peripherals Mapped:',
           '  • PWM1H/L, PWM2H/L, PWM3H/L → L5101 Drivers',
@@ -60,7 +60,7 @@ export function Sheet5McuCore(props: SheetRenderProps) {
           '  • ECAN1 (TX/RX) → Isolated CANopen Interface',
           '  • USB D+/D- → J4 Micro-USB B',
           '  • QEI / SPI → 4096 PPR Magnetic Encoder [TBD]',
-          '  • LED_RUN / LED_ERR → Bi-color CiA 301 Status',
+          '  • Aux IC: Microchip 4002E / 319JPH [TBD]',
         ]}
         status="VERIFIED"
         componentId="U_MCU"
@@ -89,7 +89,7 @@ export function Sheet5McuCore(props: SheetRenderProps) {
         w={148}
         h={68}
         title="Y1 — TXC 8.00"
-        lines={['8.00 MHz Crystal', 'Load caps [TBD]']}
+        lines={['TXC 8.00 / SZMQ', '8.00 MHz Dark Metal']}
         status="VERIFIED"
         componentId="Y1"
         selectedComponent={selectedComponent}
@@ -443,8 +443,8 @@ export function Sheet7IoStoUsb(props: SheetRenderProps) {
         y={380}
         w={290}
         h={84}
-        title="2× TLP293 (P293 BLTB)"
-        lines={['Toshiba Photocoupler · SO4 [VERIFIED]', '3750 Vrms · 80V Vceo', 'STO Low -2..4V · High 4.6..75V']}
+        title="2× TLP293 (235 P293 BLTB)"
+        lines={['Toshiba Black SO4 [VERIFIED]', '3750 Vrms · 80V Vceo', 'STO Low -2..4V · High 4.6..75V']}
         status="VERIFIED"
         componentId="U_OPTO"
         selectedComponent={selectedComponent}
@@ -511,11 +511,11 @@ export function Sheet7IoStoUsb(props: SheetRenderProps) {
         y={494}
         w={248}
         h={98}
-        title="2× White JST [TBD]"
+        title="2× White 5-pin JST [TBD]"
         lines={[
-          'Small white board connectors',
+          'Flanking Micro-USB B',
           'Encoder / Brake / Prog [TBD]',
-          'Next to Micro-USB B',
+          'Bottom edge controller side',
         ]}
         status="TBD"
         componentId="J_JST"
@@ -555,8 +555,8 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
         { label: 'VERIFIED', count: counts.VERIFIED, color: '#047857', bg: '#ecfdf5', note: 'Confirmed PCB/Doc' },
         { label: 'REF-TOPOLOGY', count: counts['REF-TOPOLOGY'], color: '#0369a1', bg: '#f0f9ff', note: 'TI App Note Ref.' },
         { label: 'LIKELY', count: counts.LIKELY, color: '#b45309', bg: '#fffbeb', note: 'LM5101 / MRC914' },
-        { label: 'TBD / HIDDEN', count: counts.TBD, color: '#475569', bg: '#f1f5f9', note: 'Thermal pad / TBD' },
-        { label: 'FAULT FLAGS', count: counts.FAULT, color: '#b91c1c', bg: '#fef2f2', note: 'IPA & Continuity' },
+        { label: 'TBD / VERIFY', count: counts.TBD, color: '#475569', bg: '#f1f5f9', note: 'Values / Pinout' },
+        { label: 'USER FLAGS', count: counts.FAULT, color: '#b91c1c', bg: '#fef2f2', note: 'Custom user notes' },
       ].map((card, i) => (
         <g key={card.label} transform={`translate(${44 + i * 224}, 96)`}>
           <rect x={0} y={0} width={212} height={116} rx={4} fill={card.bg} stroke={card.color} strokeWidth={1.3} />
