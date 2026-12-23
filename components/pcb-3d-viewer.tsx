@@ -397,24 +397,17 @@ function createControllerSideTexture(): THREE.CanvasTexture {
   drawWarningTriangle(ctx, w2x, w2y, 32, 'esd', -Math.PI / 2);
   drawWarningTriangle(ctx, w3x, w3y, 32, 'hv', -Math.PI / 2);
 
-  // Subtle decorative SMD resistor/capacitor footprint arrays around MCU & gate drivers
-  const drawSmdCluster = (x0: number, z0: number, cols: number, rows: number, stepX: number, stepZ: number) => {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const [sx, sy] = toPx(x0 + c * stepX, z0 + r * stepZ, w, h);
-        ctx.fillStyle = '#cfd6df';
-        ctx.fillRect(sx - 9, sy - 5, 18, 10);
-        ctx.fillStyle = '#1f2937';
-        ctx.fillRect(sx - 5, sy - 4, 10, 8);
-      }
-    }
+  // Subtle silkscreen courtyard marks for the real 3D SMD arrays & caps (no fake painted black dots)
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
+  ctx.lineWidth = 1.6;
+  const drawZoneOutline = (x1: number, z1: number, x2: number, z2: number) => {
+    const [px1, py1] = toPx(x1, z1, w, h);
+    const [px2, py2] = toPx(x2, z2, w, h);
+    ctx.strokeRect(Math.min(px1, px2), Math.min(py1, py2), Math.abs(px2 - px1), Math.abs(py2 - py1));
   };
-  drawSmdCluster(-0.28, -1.4, 1, 5, 0.15, 0.18);
-  drawSmdCluster(-0.28, -0.45, 1, 5, 0.15, 0.18);
-  drawSmdCluster(-0.28, 0.5, 1, 5, 0.15, 0.18);
-  drawSmdCluster(0.45, -1.05, 2, 4, 0.18, 0.16);
-  drawSmdCluster(2.6, 1.32, 6, 1, 0.14, 0.14);
-  drawSmdCluster(3.12, -1.45, 4, 2, 0.16, 0.16);
+  drawZoneOutline(0.5, -1.42, 0.8, -0.45);
+  drawZoneOutline(3.08, -1.56, 3.92, -1.12);
+  drawZoneOutline(2.4, 1.24, 3.22, 1.64);
 
   // Subtle PCB dashed outline for silicone glue zone along bottom-left caps
   ctx.fillStyle = 'rgba(241, 240, 232, 0.16)';
@@ -512,21 +505,17 @@ function createPowerSideTexture(): THREE.CanvasTexture {
   ctx.fillText('94V-0', 0, 36);
   ctx.restore();
 
-  // Neat SMD resistor/passive rows seen on lower-right of Photo 3
-  const drawSmdCluster = (x0: number, z0: number, cols: number, rows: number, stepX: number, stepZ: number) => {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const [sx, sy] = toPx(x0 + c * stepX, z0 - r * stepZ, w, h, true);
-        ctx.fillStyle = '#d1d5db';
-        ctx.fillRect(sx - 10, sy - 6, 20, 12);
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(sx - 6, sy - 5, 12, 10);
-      }
-    }
+  // Subtle silkscreen courtyard marks for the real 3D power-side arrays (no fake painted black dots)
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.24)';
+  ctx.lineWidth = 1.6;
+  const drawPwrZone = (x1: number, z1: number, x2: number, z2: number) => {
+    const [px1, py1] = toPx(x1, z1, w, h, true);
+    const [px2, py2] = toPx(x2, z2, w, h, true);
+    ctx.strokeRect(Math.min(px1, px2), Math.min(py1, py2), Math.abs(px2 - px1), Math.abs(py2 - py1));
   };
-  drawSmdCluster(1.2, -0.98, 2, 4, 0.24, 0.22);
-  drawSmdCluster(2.15, -1.62, 6, 2, 0.2, 0.24);
-  drawSmdCluster(0.76, 1.56, 3, 2, 0.24, 0.2);
+  drawPwrZone(1.06, -0.84, 1.64, -1.76);
+  drawPwrZone(1.98, -1.24, 3.36, -1.86);
+  drawPwrZone(0.32, 1.36, 1.84, 1.84);
 
   // V, B, N letters next to stator wire pads
   ctx.fillStyle = '#facc15';
@@ -672,27 +661,52 @@ function buildAccuratePcbGeometry(): THREE.BufferGeometry {
   return finalGeo;
 }
 
+interface SharedPartResources {
+  epoxyMat: THREE.MeshStandardMaterial;
+  epoxyGlossMat: THREE.MeshStandardMaterial;
+  metalMat: THREE.MeshStandardMaterial;
+  darkMetalMat: THREE.MeshStandardMaterial;
+  goldMat: THREE.MeshStandardMaterial;
+  copperMat: THREE.MeshStandardMaterial;
+  solderMat: THREE.MeshStandardMaterial;
+  ceramicMat: THREE.MeshStandardMaterial;
+  tantalumMat: THREE.MeshStandardMaterial;
+  whitePlasticMat: THREE.MeshStandardMaterial;
+  siliconeMat: THREE.MeshStandardMaterial;
+  ferriteMat: THREE.MeshStandardMaterial;
+  ferriteLightMat: THREE.MeshStandardMaterial;
+  aluCanMat: THREE.MeshStandardMaterial;
+  ledClearMat: THREE.MeshStandardMaterial;
+  ledGreenMat: THREE.MeshStandardMaterial;
+  ledRedMat: THREE.MeshStandardMaterial;
+  unitBoxGeo: THREE.BoxGeometry;
+}
+
 function buildCompositePart(
   part: PcbPartSpec,
-  shared: {
-    epoxyMat: THREE.MeshStandardMaterial;
-    epoxyGlossMat: THREE.MeshStandardMaterial;
-    metalMat: THREE.MeshStandardMaterial;
-    darkMetalMat: THREE.MeshStandardMaterial;
-    goldMat: THREE.MeshStandardMaterial;
-    copperMat: THREE.MeshStandardMaterial;
-    solderMat: THREE.MeshStandardMaterial;
-    ceramicMat: THREE.MeshStandardMaterial;
-    tantalumMat: THREE.MeshStandardMaterial;
-    whitePlasticMat: THREE.MeshStandardMaterial;
-    siliconeMat: THREE.MeshStandardMaterial;
-    ferriteMat: THREE.MeshStandardMaterial;
-    ferriteLightMat: THREE.MeshStandardMaterial;
-    aluCanMat: THREE.MeshStandardMaterial;
-  },
+  shared: SharedPartResources,
   extraTextures: THREE.Texture[]
 ): THREE.Group {
   const g = new THREE.Group();
+
+  // Lightweight pooled box helper to avoid creating hundreds of redundant BoxGeometries
+  const addBox = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    castShadow = false
+  ) => {
+    const m = new THREE.Mesh(shared.unitBoxGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    if (castShadow) m.castShadow = true;
+    g.add(m);
+    return m;
+  };
 
   const addTopDecal = (tex: THREE.CanvasTexture, w: number, d: number, y: number, rotZ = 0) => {
     extraTextures.push(tex);
@@ -1141,19 +1155,16 @@ function buildCompositePart(
       break;
     }
     case 'jst_white': {
-      const back = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.32, 0.08), shared.whitePlasticMat);
-      back.position.set(0, 0.16, -0.18);
-      const left = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.32, 0.42), shared.whitePlasticMat);
-      left.position.set(-0.3, 0.16, 0);
-      const right = left.clone();
-      right.position.x = 0.3;
-      const floorP = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.42), shared.whitePlasticMat);
-      floorP.position.set(0, 0.04, 0);
-      g.add(back, left, right, floorP);
-      for (const lx of [-0.18, -0.09, 0, 0.09, 0.18]) {
-        const pin = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.22, 0.025), shared.goldMat);
-        pin.position.set(lx, 0.15, 0.04);
-        g.add(pin);
+      const pins = part.pinCount ?? 5;
+      const bodyW = pins === 4 ? 0.56 : 0.66;
+      addBox(bodyW, 0.32, 0.08, 0, 0.16, -0.18, shared.whitePlasticMat, true);
+      addBox(0.07, 0.32, 0.42, -(bodyW / 2 - 0.035), 0.16, 0, shared.whitePlasticMat);
+      addBox(0.07, 0.32, 0.42, bodyW / 2 - 0.035, 0.16, 0, shared.whitePlasticMat);
+      addBox(bodyW, 0.08, 0.42, 0, 0.04, 0, shared.whitePlasticMat);
+      const pitch = 0.095;
+      const startX = -((pins - 1) * pitch) / 2;
+      for (let i = 0; i < pins; i++) {
+        addBox(0.025, 0.22, 0.025, startX + i * pitch, 0.15, 0.04, shared.goldMat);
       }
       break;
     }
@@ -1176,59 +1187,119 @@ function buildCompositePart(
       }
       break;
     }
+    case 'solder_pad_pair': {
+      addBox(0.11, 0.022, 0.13, -0.09, 0.012, 0, shared.solderMat);
+      addBox(0.11, 0.022, 0.13, 0.09, 0.012, 0, shared.solderMat);
+      break;
+    }
     case 'sot23_5': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.18), shared.epoxyMat);
-      body.position.set(0, 0.05, 0);
-      g.add(body);
+      addBox(0.24, 0.085, 0.16, 0, 0.052, 0, shared.epoxyMat);
+      for (const lx of [-0.075, 0, 0.075]) {
+        addBox(0.032, 0.022, 0.065, lx, 0.015, 0.105, shared.metalMat);
+      }
+      for (const lx of [-0.075, 0.075]) {
+        addBox(0.032, 0.022, 0.065, lx, 0.015, -0.105, shared.metalMat);
+      }
+      break;
+    }
+    case 'sot23': {
+      addBox(0.22, 0.075, 0.13, 0, 0.048, 0, shared.epoxyGlossMat);
+      // 2 leads on one side, 1 lead on opposite side
+      addBox(0.032, 0.02, 0.06, -0.068, 0.014, 0.088, shared.metalMat);
+      addBox(0.032, 0.02, 0.06, 0.068, 0.014, 0.088, shared.metalMat);
+      addBox(0.032, 0.02, 0.06, 0, 0.014, -0.088, shared.metalMat);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 128, h: 64, bg: '#131720', fg: '#e2e8f0', font: 'bold 34px monospace' }),
+          0.17,
+          0.1,
+          0.088
+        );
+      }
+      break;
+    }
+    case 'led_smd': {
+      // Translucent bi-color CiA 301 Status LED (RUN green / ERR red)
+      addBox(0.18, 0.035, 0.13, 0, 0.018, 0, shared.whitePlasticMat);
+      addBox(0.04, 0.052, 0.132, -0.092, 0.026, 0, shared.metalMat);
+      addBox(0.04, 0.052, 0.132, 0.092, 0.026, 0, shared.metalMat);
+      addBox(0.052, 0.03, 0.052, -0.032, 0.046, 0, shared.ledGreenMat);
+      addBox(0.052, 0.03, 0.052, 0.032, 0.046, 0, shared.ledRedMat);
+      addBox(0.16, 0.055, 0.115, 0, 0.062, 0, shared.ledClearMat);
+      break;
+    }
+    case 'cap_smd': {
+      const sz = part.size ?? 'sm';
+      const dim =
+        sz === 'xs'
+          ? { l: 0.115, w: 0.065, h: 0.048, cap: 0.028 }
+          : sz === 'md'
+          ? { l: 0.175, w: 0.105, h: 0.072, cap: 0.038 }
+          : sz === 'lg'
+          ? { l: 0.22, w: 0.135, h: 0.09, cap: 0.044 }
+          : { l: 0.14, w: 0.085, h: 0.056, cap: 0.032 };
+      addBox(dim.l, dim.h, dim.w, 0, dim.h / 2 + 0.004, 0, shared.ceramicMat);
+      addBox(dim.cap, dim.h + 0.004, dim.w + 0.004, -(dim.l / 2 + dim.cap * 0.18), dim.h / 2 + 0.004, 0, shared.metalMat);
+      addBox(dim.cap, dim.h + 0.004, dim.w + 0.004, dim.l / 2 + dim.cap * 0.18, dim.h / 2 + 0.004, 0, shared.metalMat);
       break;
     }
     case 'res_smd': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.11), shared.epoxyMat);
-      body.position.set(0, 0.036, 0);
-      g.add(body);
-      for (const sx of [-0.095, 0.095]) {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.062, 0.114), shared.metalMat);
-        cap.position.set(sx, 0.036, 0);
-        g.add(cap);
-      }
+      const sz = part.size ?? 'md';
+      const dim =
+        sz === 'xs'
+          ? { l: 0.115, w: 0.068, h: 0.042, cap: 0.026 }
+          : sz === 'sm'
+          ? { l: 0.145, w: 0.086, h: 0.05, cap: 0.032 }
+          : { l: 0.18, w: 0.11, h: 0.06, cap: 0.042 };
+      addBox(dim.l, dim.h, dim.w, 0, dim.h / 2 + 0.005, 0, shared.epoxyMat);
+      addBox(dim.cap, dim.h + 0.004, dim.w + 0.004, -(dim.l / 2 + dim.cap * 0.14), dim.h / 2 + 0.005, 0, shared.metalMat);
+      addBox(dim.cap, dim.h + 0.004, dim.w + 0.004, dim.l / 2 + dim.cap * 0.14, dim.h / 2 + 0.005, 0, shared.metalMat);
       if (part.marking) {
         addTopDecal(
           makeLabelTexture(part.marking, { w: 128, h: 64, bg: '#151921', fg: '#e2e8f0', font: 'bold 34px monospace' }),
-          0.145,
-          0.095,
-          0.069
+          dim.l * 0.8,
+          dim.w * 0.84,
+          dim.h + 0.009
+        );
+      }
+      break;
+    }
+    case 'res_smd_lg': {
+      // Large 1206/2512 dark precision/power resistor for 2x4 array & bottom divider bank
+      addBox(0.24, 0.075, 0.145, 0, 0.042, 0, shared.epoxyGlossMat);
+      addBox(0.05, 0.079, 0.149, -0.125, 0.042, 0, shared.metalMat);
+      addBox(0.05, 0.079, 0.149, 0.125, 0.042, 0, shared.metalMat);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 128, h: 64, bg: '#12151c', fg: '#e5e7eb', font: 'bold 34px monospace' }),
+          0.19,
+          0.12,
+          0.082
         );
       }
       break;
     }
     case 'diode_sm': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.075, 0.13), shared.epoxyGlossMat);
-      body.position.set(0, 0.044, 0);
-      g.add(body);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.078, 0.134), shared.metalMat);
-      band.position.set(-0.07, 0.044, 0);
-      g.add(band);
-      for (const sx of [-0.125, 0.125]) {
-        const end = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.08), shared.metalMat);
-        end.position.set(sx, 0.024, 0);
-        g.add(end);
+      addBox(0.22, 0.075, 0.13, 0, 0.044, 0, shared.epoxyGlossMat);
+      addBox(0.035, 0.078, 0.134, -0.07, 0.044, 0, shared.metalMat);
+      addBox(0.04, 0.04, 0.08, -0.125, 0.024, 0, shared.metalMat);
+      addBox(0.04, 0.04, 0.08, 0.125, 0.024, 0, shared.metalMat);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 128, h: 64, bg: '#12151a', fg: '#cbd5e1', font: 'bold 32px monospace' }),
+          0.15,
+          0.1,
+          0.084
+        );
       }
       break;
     }
     case 'tvs_sm': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.085, 0.15), shared.epoxyGlossMat);
-      body.position.set(0, 0.05, 0);
-      g.add(body);
-      const bandL = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.088, 0.154), shared.goldMat);
-      bandL.position.set(-0.075, 0.05, 0);
-      const bandR = bandL.clone();
-      bandR.position.x = 0.075;
-      g.add(bandL, bandR);
-      for (const sx of [-0.135, 0.135]) {
-        const end = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.09), shared.metalMat);
-        end.position.set(sx, 0.026, 0);
-        g.add(end);
-      }
+      addBox(0.24, 0.085, 0.15, 0, 0.05, 0, shared.epoxyGlossMat);
+      addBox(0.028, 0.088, 0.154, -0.075, 0.05, 0, shared.goldMat);
+      addBox(0.028, 0.088, 0.154, 0.075, 0.05, 0, shared.goldMat);
+      addBox(0.045, 0.045, 0.09, -0.135, 0.026, 0, shared.metalMat);
+      addBox(0.045, 0.045, 0.09, 0.135, 0.026, 0, shared.metalMat);
       break;
     }
     case 'fuse_smd': {
@@ -1530,7 +1601,7 @@ export default function Pcb3dViewer({
       boardMesh.receiveShadow = true;
       scene.add(boardMesh);
 
-      const shared = {
+      const shared: SharedPartResources = {
         epoxyMat: new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.54, metalness: 0.06 }),
         epoxyGlossMat: new THREE.MeshStandardMaterial({ color: 0x111419, roughness: 0.32, metalness: 0.08 }),
         metalMat: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.9 }),
@@ -1551,6 +1622,27 @@ export default function Pcb3dViewer({
         ferriteMat: new THREE.MeshStandardMaterial({ color: 0x2f343d, roughness: 0.65, metalness: 0.16 }),
         ferriteLightMat: new THREE.MeshStandardMaterial({ color: 0x8a9199, roughness: 0.58, metalness: 0.22 }),
         aluCanMat: new THREE.MeshStandardMaterial({ color: 0xd9e1e8, roughness: 0.22, metalness: 0.9 }),
+        ledClearMat: new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          roughness: 0.16,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        }),
+        ledGreenMat: new THREE.MeshStandardMaterial({
+          color: 0x16a34a,
+          emissive: 0x22c55e,
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
+        }),
+        ledRedMat: new THREE.MeshStandardMaterial({
+          color: 0xdc2626,
+          emissive: 0xef4444,
+          emissiveIntensity: 0.3,
+          roughness: 0.3,
+        }),
+        unitBoxGeo: new THREE.BoxGeometry(1, 1, 1),
       };
 
       const thermalPasteMat = new THREE.MeshStandardMaterial({
@@ -1671,8 +1763,17 @@ export default function Pcb3dViewer({
             ? [1.22, 1.22, 1]
             : spec.kind === 'transformer'
             ? [1.25, 1.1, 1]
-            : spec.kind === 'res_smd' || spec.kind === 'diode_sm' || spec.kind === 'tvs_sm'
+            : spec.kind === 'res_smd' ||
+              spec.kind === 'cap_smd' ||
+              spec.kind === 'diode_sm' ||
+              spec.kind === 'tvs_sm' ||
+              spec.kind === 'sot23' ||
+              spec.kind === 'sot23_5' ||
+              spec.kind === 'led_smd' ||
+              spec.kind === 'solder_pad_pair'
             ? [0.42, 0.34, 1]
+            : spec.kind === 'res_smd_lg'
+            ? [0.54, 0.42, 1]
             : spec.kind === 'fuse_smd'
             ? [0.62, 0.42, 1]
             : spec.kind === 'opto_so4'
@@ -2180,12 +2281,22 @@ export default function Pcb3dViewer({
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         controls.dispose();
+        const disposedGeos = new Set<THREE.BufferGeometry>();
+        const disposedMats = new Set<THREE.Material>();
         scene.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            mesh.geometry?.dispose();
+            if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+              disposedGeos.add(mesh.geometry);
+              mesh.geometry.dispose();
+            }
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const m of mats) m?.dispose();
+            for (const m of mats) {
+              if (m && !disposedMats.has(m)) {
+                disposedMats.add(m);
+                m.dispose();
+              }
+            }
           }
         });
         for (const t of extraTextures) t.dispose();
