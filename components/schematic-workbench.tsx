@@ -15,6 +15,7 @@ import {
   DEFAULT_SIM_ADDED,
   DEFAULT_SIM_INPUTS,
   DEFAULT_SIM_PARTS,
+  EMPTY_SIM_LATCHES,
   SIM_ADD_CATALOG,
   SIM_PART_CATALOG,
   evaluateBoardSimulation,
@@ -25,6 +26,7 @@ import {
   type SimPartState,
   type SimPartsMap,
   type SimPreset,
+  type SimRuntimeLatches,
 } from '@/lib/board-simulation';
 
 const STORAGE_DOCS_KEY = 'schematic-workbench-custom-docs-v1';
@@ -57,6 +59,7 @@ export default function SchematicWorkbench() {
   const [simInputs, setSimInputs] = useState<SimInputs>(DEFAULT_SIM_INPUTS);
   const [simParts, setSimParts] = useState<SimPartsMap>(DEFAULT_SIM_PARTS);
   const [simAdded, setSimAdded] = useState<SimAddedMap>(DEFAULT_SIM_ADDED);
+  const [simLatches, setSimLatches] = useState<SimRuntimeLatches>(EMPTY_SIM_LATCHES);
   const [simOverlayIn3d, setSimOverlayIn3d] = useState<boolean>(false);
   const [simChangeLog, setSimChangeLog] = useState<SimChangeLogItem[]>([]);
 
@@ -96,10 +99,12 @@ export default function SchematicWorkbench() {
             inputs?: Partial<SimInputs>;
             parts?: Partial<SimPartsMap>;
             added?: Partial<SimAddedMap>;
+            latches?: Partial<SimRuntimeLatches>;
           };
-          if (parsedSim.inputs) setSimInputs((prev) => ({ ...prev, ...parsedSim.inputs }));
-          if (parsedSim.parts) setSimParts((prev) => ({ ...prev, ...parsedSim.parts }));
-          if (parsedSim.added) setSimAdded((prev) => ({ ...prev, ...parsedSim.added }));
+          if (parsedSim.inputs) setSimInputs((prev) => ({ ...DEFAULT_SIM_INPUTS, ...prev, ...parsedSim.inputs }));
+          if (parsedSim.parts) setSimParts((prev) => ({ ...DEFAULT_SIM_PARTS, ...prev, ...parsedSim.parts }));
+          if (parsedSim.added) setSimAdded((prev) => ({ ...DEFAULT_SIM_ADDED, ...prev, ...parsedSim.added }));
+          if (parsedSim.latches) setSimLatches({ ...EMPTY_SIM_LATCHES, ...parsedSim.latches });
         }
       } catch {
         // Ignore storage errors in restricted browsing modes
@@ -138,15 +143,20 @@ export default function SchematicWorkbench() {
   ).length;
 
   const simResult = useMemo(
-    () => evaluateBoardSimulation(simInputs, simParts, simAdded),
-    [simInputs, simParts, simAdded]
+    () => evaluateBoardSimulation(simInputs, simParts, simAdded, simLatches),
+    [simInputs, simParts, simAdded, simLatches]
   );
 
-  const persistSim = (nextInputs: SimInputs, nextParts: SimPartsMap, nextAdded: SimAddedMap) => {
+  const persistSim = (
+    nextInputs: SimInputs,
+    nextParts: SimPartsMap,
+    nextAdded: SimAddedMap,
+    nextLatches: SimRuntimeLatches
+  ) => {
     try {
       localStorage.setItem(
         STORAGE_SIM_KEY,
-        JSON.stringify({ inputs: nextInputs, parts: nextParts, added: nextAdded })
+        JSON.stringify({ inputs: nextInputs, parts: nextParts, added: nextAdded, latches: nextLatches })
       );
     } catch {
       // ignore quota errors
@@ -162,10 +172,81 @@ export default function SchematicWorkbench() {
     setSimChangeLog((prev) => [{ id: `${Date.now()}-${Math.random()}`, time, kind, title, impact }, ...prev].slice(0, 18));
   };
 
+  const applySimTransition = (
+    nextInputs: SimInputs,
+    nextParts: SimPartsMap,
+    nextAdded: SimAddedMap,
+    baseLatches: SimRuntimeLatches
+  ) => {
+    // Track DISABLE transition so hysteresis latch can reset upon next ENABLE (Manual p. 22)
+    let workingLatches: SimRuntimeLatches = {
+      ...baseLatches,
+      cascadeBurned: { ...baseLatches.cascadeBurned },
+      cascadeHistory: [...baseLatches.cascadeHistory],
+    };
+
+    if (workingLatches.latchedFaultCode && !nextInputs.enableSwitch) {
+      workingLatches.sawDisableSinceFault = true;
+    }
+
+    const evalRes = evaluateBoardSimulation(nextInputs, nextParts, nextAdded, workingLatches);
+
+    // Clear latch if hysteresis cleared + saw DISABLE + ENABLE is back ON
+    if (
+      workingLatches.latchedFaultCode &&
+      evalRes.hysteresisCleared &&
+      workingLatches.sawDisableSinceFault &&
+      nextInputs.enableSwitch
+    ) {
+      const clearedCode = workingLatches.latchedFaultCode;
+      workingLatches.latchedFaultCode = null;
+      workingLatches.sawDisableSinceFault = false;
+      pushSimLog('restore', `אופסה תקלה נעולה (${clearedCode}):`, 'בוצע DISABLE → ENABLE לאחר התייצבות הפרמטרים.');
+    }
+
+    const trip = evalRes.triggeredTrip;
+    if (trip.blowF1 && !workingLatches.blownF1) {
+      workingLatches.blownF1 = true;
+      pushSimLog('short', 'נתיך F1 (630mA) נשרף!', 'זרם מעל 0.63A בצד הבקר פתח את הנתיך הזהוב.');
+    }
+    if (trip.blowExtFuse && !workingLatches.blownExtFuse) {
+      workingLatches.blownExtFuse = true;
+      pushSimLog('short', 'נתיך חיצוני 15A קפץ!', 'זרם קצר/קוטביות מעל 15A ניתק את ההזנה.');
+    }
+    if (trip.latchCode && workingLatches.latchedFaultCode !== trip.latchCode) {
+      workingLatches.latchedFaultCode = trip.latchCode;
+      workingLatches.sawDisableSinceFault = !nextInputs.enableSwitch;
+      pushSimLog('short', `ננעלה תקלה ${trip.latchCode}:`, 'יידרש חזרה לתחום המותר + מחזור DISABLE → ENABLE.');
+    }
+    if (trip.burnParts) {
+      let addedNewBurn = false;
+      for (const [pid, st] of Object.entries(trip.burnParts) as Array<[SimPartId, 'removed' | 'shorted']>) {
+        if (workingLatches.cascadeBurned[pid] !== st) {
+          workingLatches.cascadeBurned[pid] = st;
+          addedNewBurn = true;
+        }
+      }
+      if (addedNewBurn) {
+        pushSimLog(
+          'short',
+          'קסקדת כשל פיזית!',
+          `נפגעו: ${Object.keys(trip.burnParts).join(', ')}`
+        );
+      }
+    }
+    if (trip.cascadeSteps && trip.cascadeSteps.length > 0) {
+      workingLatches.cascadeHistory = trip.cascadeSteps;
+    }
+
+    setSimInputs(nextInputs);
+    setSimParts(nextParts);
+    setSimAdded(nextAdded);
+    setSimLatches(workingLatches);
+    persistSim(nextInputs, nextParts, nextAdded, workingLatches);
+  };
+
   const handleSimChangeInputs = (patch: Partial<SimInputs>) => {
     const next = { ...simInputs, ...patch };
-    setSimInputs(next);
-    persistSim(next, simParts, simAdded);
     if (typeof patch.powered === 'boolean') {
       pushSimLog(
         'power',
@@ -179,13 +260,27 @@ export default function SchematicWorkbench() {
         patch.reversePolarity ? 'בדיקת הגנת B127 מפני קוטביות הפוכה.' : 'קוטביות כניסה חזרה לתקין.'
       );
     }
+    applySimTransition(next, simParts, simAdded, simLatches);
   };
 
   const handleSimSetPartState = (partId: SimPartId, state: SimPartState) => {
     const meta = SIM_PART_CATALOG.find((p) => p.id === partId);
-    const next = { ...simParts, [partId]: state };
-    setSimParts(next);
-    persistSim(simInputs, next, simAdded);
+    const nextParts = { ...simParts, [partId]: state };
+    const nextLatches: SimRuntimeLatches = {
+      ...simLatches,
+      cascadeBurned: { ...simLatches.cascadeBurned },
+      cascadeHistory: [...simLatches.cascadeHistory],
+    };
+    if (state === 'normal') {
+      if (partId === 'f1_630ma') nextLatches.blownF1 = false;
+      if (nextLatches.cascadeBurned[partId]) {
+        delete nextLatches.cascadeBurned[partId];
+      }
+      if (Object.keys(nextLatches.cascadeBurned).length === 0 && !nextLatches.blownF1 && !nextLatches.blownExtFuse) {
+        nextLatches.cascadeHistory = [];
+      }
+    }
+
     if (meta) {
       if (state === 'removed') {
         pushSimLog('remove', `הוסר ${meta.designator}:`, meta.onRemoveHe);
@@ -201,40 +296,66 @@ export default function SchematicWorkbench() {
         );
       }
     }
+    applySimTransition(simInputs, nextParts, simAdded, nextLatches);
   };
 
   const handleSimToggleAdded = (addId: SimAddId) => {
     const meta = SIM_ADD_CATALOG.find((a) => a.id === addId);
-    const nextVal = !simAdded[addId];
-    const next = { ...simAdded, [addId]: nextVal };
-    setSimAdded(next);
-    persistSim(simInputs, simParts, next);
-    if (meta) {
-      pushSimLog(
-        nextVal ? (meta.isRisk ? 'short' : 'add') : 'restore',
-        nextVal ? `נוסף ${meta.designator}:` : `הוסר ${meta.designator}:`,
-        nextVal ? meta.onAddHe : meta.onRemoveHe
-      );
+    const nextLatches: SimRuntimeLatches = { ...simLatches };
+    let nextAdded = { ...simAdded };
+    if (addId === 'ext_fuse_15a' && nextLatches.blownExtFuse) {
+      nextLatches.blownExtFuse = false;
+      nextAdded.ext_fuse_15a = true;
+      pushSimLog('restore', 'הוחלף נתיך F_EXT 15A:', 'נתיך ההגנה החיצוני חובר מחדש במצב תקין.');
+    } else {
+      const nextVal = !simAdded[addId];
+      nextAdded = { ...simAdded, [addId]: nextVal };
+      if (addId === 'ext_fuse_15a' && !nextVal) {
+        nextLatches.blownExtFuse = false;
+      }
+      if (meta) {
+        pushSimLog(
+          nextVal ? (meta.isRisk ? 'short' : 'add') : 'restore',
+          nextVal ? `נוסף ${meta.designator}:` : `הוסר ${meta.designator}:`,
+          nextVal ? meta.onAddHe : meta.onRemoveHe
+        );
+      }
     }
+    applySimTransition(simInputs, simParts, nextAdded, nextLatches);
   };
 
   const handleSimApplyPreset = (preset: SimPreset) => {
     const nextInputs = { ...DEFAULT_SIM_INPUTS, ...preset.inputs };
     const nextParts = { ...DEFAULT_SIM_PARTS, ...preset.parts };
     const nextAdded = { ...DEFAULT_SIM_ADDED, ...preset.added };
-    setSimInputs(nextInputs);
-    setSimParts(nextParts);
-    setSimAdded(nextAdded);
-    persistSim(nextInputs, nextParts, nextAdded);
     pushSimLog('preset', `תרחיש: ${preset.labelHe}`, preset.descriptionHe);
+    applySimTransition(nextInputs, nextParts, nextAdded, EMPTY_SIM_LATCHES);
+  };
+
+  const handleSimDisableEnableReset = () => {
+    const clearedCode = simLatches.latchedFaultCode;
+    const nextInputs = { ...simInputs, enableSwitch: true };
+    const nextLatches: SimRuntimeLatches = {
+      ...simLatches,
+      latchedFaultCode: null,
+      sawDisableSinceFault: false,
+    };
+    pushSimLog('restore', `איפוס DISABLE → ENABLE:`, `תקלה ${clearedCode || ''} אופסה לפי מדריך Crouzet עמ׳ 22.`);
+    applySimTransition(nextInputs, simParts, simAdded, nextLatches);
+  };
+
+  const handleSimRepairBurned = () => {
+    pushSimLog('restore', 'תיקון לוח והחלפת נתיכים:', 'הוחלפו נתיכי F1 / 15A והרכיבים שנפגעו בקסקדה.');
+    applySimTransition(simInputs, simParts, simAdded, EMPTY_SIM_LATCHES);
   };
 
   const handleSimResetAll = () => {
     setSimInputs(DEFAULT_SIM_INPUTS);
     setSimParts(DEFAULT_SIM_PARTS);
     setSimAdded(DEFAULT_SIM_ADDED);
-    persistSim(DEFAULT_SIM_INPUTS, DEFAULT_SIM_PARTS, DEFAULT_SIM_ADDED);
-    pushSimLog('preset', 'איפוס מעבדה:', 'הלוח הוחזר למצב תקין (24V / 0.5A) ללא גשר מקצר.');
+    setSimLatches(EMPTY_SIM_LATCHES);
+    persistSim(DEFAULT_SIM_INPUTS, DEFAULT_SIM_PARTS, DEFAULT_SIM_ADDED, EMPTY_SIM_LATCHES);
+    pushSimLog('preset', 'איפוס מעבדה:', 'הלוח הוחזר למצב תקין (24V / 0.5A) ללא גשר מקצר וללא נזקים.');
   };
 
   const handleOpenSimIn3d = () => {
@@ -548,12 +669,15 @@ export default function SchematicWorkbench() {
               inputs={simInputs}
               parts={simParts}
               added={simAdded}
+              latches={simLatches}
               result={simResult}
               onChangeInputs={handleSimChangeInputs}
               onSetPartState={handleSimSetPartState}
               onToggleAdded={handleSimToggleAdded}
               onApplyPreset={handleSimApplyPreset}
               onResetAll={handleSimResetAll}
+              onRepairBurned={handleSimRepairBurned}
+              onDisableEnableReset={handleSimDisableEnableReset}
               onOpenIn3d={handleOpenSimIn3d}
               changeLog={simChangeLog}
               onClearLog={() => setSimChangeLog([])}

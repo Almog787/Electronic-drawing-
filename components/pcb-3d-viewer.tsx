@@ -2642,6 +2642,7 @@ export default function Pcb3dViewer({
           if (pat === 'blink_2_5hz') lit = phase % 400 < 200;
           else if (pat === 'single_flash') lit = phase < 200;
           else if (pat === 'double_flash') lit = phase < 200 || (phase >= 400 && phase < 600);
+          else if (pat === 'triple_flash') lit = phase < 200 || (phase >= 400 && phase < 600) || (phase >= 800 && phase < 1000);
           else if (pat === 'flicker') lit = phase % 100 < 50;
           simLedMat.opacity = lit ? 0.98 : 0.14;
           const ls = lit ? 1.15 : 0.72;
