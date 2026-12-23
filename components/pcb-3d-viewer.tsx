@@ -32,7 +32,7 @@ interface Pcb3dViewerProps {
   onInspectComponentInSchematic: (componentId: string, sheetId: number) => void;
 }
 
-type CameraPresetId = 'iso' | 'controller' | 'power' | 'edge' | 'can';
+type CameraPresetId = 'iso' | 'controller' | 'power' | 'enable' | 'edge' | 'can';
 
 const CAMERA_PRESETS: Record<
   CameraPresetId,
@@ -41,6 +41,7 @@ const CAMERA_PRESETS: Record<
   iso: { label: 'איזומטרי', pos: [4.2, 7.6, 8.2], target: [0.1, 0, 0.1] },
   controller: { label: 'צד בקר', pos: [0, 10.6, 0.5], target: [0, 0.1, 0] },
   power: { label: 'צד כוח', pos: [0, -10.6, -0.5], target: [0, -0.1, 0] },
+  enable: { label: 'Enable / STO', pos: [2.4, 3.3, -3.5], target: [2.35, 0.1, -1.35] },
   edge: { label: 'פדי כוח ופאזות', pos: [-6.4, -4.6, 2.2], target: [-2.8, -0.1, 0.1] },
   can: { label: 'בקר ו-CAN', pos: [5.4, 5.2, 4.4], target: [2.8, 0.1, 0.6] },
 };
@@ -1132,6 +1133,55 @@ function buildCompositePart(
       g.add(body);
       break;
     }
+    case 'res_smd': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.11), shared.epoxyMat);
+      body.position.set(0, 0.036, 0);
+      g.add(body);
+      for (const sx of [-0.095, 0.095]) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.062, 0.114), shared.metalMat);
+        cap.position.set(sx, 0.036, 0);
+        g.add(cap);
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 128, h: 64, bg: '#151921', fg: '#e2e8f0', font: 'bold 34px monospace' }),
+          0.145,
+          0.095,
+          0.069
+        );
+      }
+      break;
+    }
+    case 'diode_sm': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.075, 0.13), shared.epoxyGlossMat);
+      body.position.set(0, 0.044, 0);
+      g.add(body);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.078, 0.134), shared.metalMat);
+      band.position.set(-0.07, 0.044, 0);
+      g.add(band);
+      for (const sx of [-0.125, 0.125]) {
+        const end = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.08), shared.metalMat);
+        end.position.set(sx, 0.024, 0);
+        g.add(end);
+      }
+      break;
+    }
+    case 'tvs_sm': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.085, 0.15), shared.epoxyGlossMat);
+      body.position.set(0, 0.05, 0);
+      g.add(body);
+      const bandL = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.088, 0.154), shared.goldMat);
+      bandL.position.set(-0.075, 0.05, 0);
+      const bandR = bandL.clone();
+      bandR.position.x = 0.075;
+      g.add(bandL, bandR);
+      for (const sx of [-0.135, 0.135]) {
+        const end = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.09), shared.metalMat);
+        end.position.set(sx, 0.026, 0);
+        g.add(end);
+      }
+      break;
+    }
   }
 
   return g;
@@ -1150,6 +1200,7 @@ export default function Pcb3dViewer({
   const [explode, setExplode] = useState(0);
   const [showThermalPaste, setShowThermalPaste] = useState(true);
   const [showStatusRings, setShowStatusRings] = useState(false);
+  const [showFaultHighlights, setShowFaultHighlights] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
   const [webglError, setWebglError] = useState<string | null>(null);
 
@@ -1169,6 +1220,7 @@ export default function Pcb3dViewer({
     setExplodeTarget: (val: number) => void;
     setThermalVisible: (v: boolean) => void;
     setStatusRingsVisible: (v: boolean) => void;
+    setFaultHighlightsVisible: (v: boolean) => void;
     setSelectedId: (id: string | null) => void;
     setThemeDark: (dark: boolean) => void;
   } | null>(null);
@@ -1434,6 +1486,10 @@ export default function Pcb3dViewer({
             ? [1.22, 1.22, 1]
             : spec.kind === 'transformer'
             ? [1.25, 1.1, 1]
+            : spec.kind === 'res_smd' || spec.kind === 'diode_sm' || spec.kind === 'tvs_sm'
+            ? [0.42, 0.34, 1]
+            : spec.kind === 'opto_so4'
+            ? [0.62, 0.52, 1]
             : [0.85, 0.85, 1];
         ring.scale.set(ringScale[0], ringScale[1], ringScale[2]);
         ring.visible = false;
@@ -1454,13 +1510,19 @@ export default function Pcb3dViewer({
 
       let activeHighlightId: string | null = 'u-mcu';
       let statusRingsVisible = false;
+      let faultHighlightsVisible = true;
       const syncHighlightAndRings = () => {
         for (const [id, item] of partGroups.entries()) {
           const isSel = id === activeHighlightId;
+          const isFaultFocus = Boolean(faultHighlightsVisible && item.spec.isFieldFault);
           const mat = item.ring.material as THREE.MeshBasicMaterial;
           if (isSel) {
             mat.color.setHex(0x2563eb);
             mat.opacity = 0.92;
+            item.ring.visible = true;
+          } else if (isFaultFocus) {
+            mat.color.setHex(0xdc2626);
+            mat.opacity = 0.85;
             item.ring.visible = true;
           } else {
             mat.color.setHex(STATUS_HEX[item.spec.status] || 0x64748b);
@@ -1664,6 +1726,11 @@ export default function Pcb3dViewer({
           syncHighlightAndRings();
           requestRender();
         },
+        setFaultHighlightsVisible: (v) => {
+          faultHighlightsVisible = v;
+          syncHighlightAndRings();
+          requestRender();
+        },
         setSelectedId: (id) => {
           activeHighlightId = id;
           syncHighlightAndRings();
@@ -1727,6 +1794,10 @@ export default function Pcb3dViewer({
   useEffect(() => {
     sceneCtrlRef.current?.setStatusRingsVisible(showStatusRings);
   }, [showStatusRings]);
+
+  useEffect(() => {
+    sceneCtrlRef.current?.setFaultHighlightsVisible(showFaultHighlights);
+  }, [showFaultHighlights]);
 
   useEffect(() => {
     sceneCtrlRef.current?.setSelectedId(selectedPartId);
@@ -1899,6 +1970,18 @@ export default function Pcb3dViewer({
                   >
                     <Droplets className="w-3.5 h-3.5" />
                     משחה תרמית
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFaultHighlights((v) => !v)}
+                    className={`px-2.5 py-1 rounded border flex items-center gap-1.5 transition-colors ${
+                      showFaultHighlights
+                        ? 'bg-red-700 text-white border-red-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    מוקדי כשל (Enable/TVS)
                   </button>
                   <button
                     type="button"

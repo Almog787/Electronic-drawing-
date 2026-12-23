@@ -635,3 +635,318 @@ export function ShuntResistor({
     </g>
   );
 }
+
+export function ResistorSymbol({
+  x,
+  y,
+  label,
+  value = 'TBD',
+  vertical = false,
+  highlighted = false,
+  onClick,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  value?: string;
+  vertical?: boolean;
+  highlighted?: boolean;
+  onClick?: () => void;
+}) {
+  const stroke = highlighted ? '#b91c1c' : '#334155';
+  const fill = highlighted ? '#fef2f2' : '#ffffff';
+  return (
+    <g
+      transform={`translate(${x}, ${y})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={onClick ? 'cursor-pointer' : undefined}
+    >
+      {vertical ? (
+        <>
+          <line x1={0} y1={-22} x2={0} y2={-12} stroke={stroke} strokeWidth={1.6} />
+          <rect x={-5} y={-12} width={10} height={24} fill={fill} stroke={stroke} strokeWidth={1.6} />
+          <line x1={0} y1={12} x2={0} y2={22} stroke={stroke} strokeWidth={1.6} />
+          <text x={9} y={-2} fontSize={7.8} fontWeight={700} fontFamily="var(--font-mono)" fill={highlighted ? '#991b1b' : undefined} className={!highlighted ? 'fill-slate-800 dark:fill-slate-200' : ''}>
+            {label}
+          </text>
+          <text x={9} y={8} fontSize={7.2} fontFamily="var(--font-mono)" fill={highlighted ? '#dc2626' : undefined} className={!highlighted ? 'fill-slate-500 dark:fill-slate-400' : ''}>
+            {value}
+          </text>
+        </>
+      ) : (
+        <>
+          <line x1={-22} y1={0} x2={-12} y2={0} stroke={stroke} strokeWidth={1.6} />
+          <rect x={-12} y={-5} width={24} height={10} fill={fill} stroke={stroke} strokeWidth={1.6} />
+          <line x1={12} y1={0} x2={22} y2={0} stroke={stroke} strokeWidth={1.6} />
+          <text x={0} y={-8} textAnchor="middle" fontSize={7.8} fontWeight={700} fontFamily="var(--font-mono)" fill={highlighted ? '#991b1b' : undefined} className={!highlighted ? 'fill-slate-800 dark:fill-slate-200' : ''}>
+            {label}
+          </text>
+          <text x={0} y={14} textAnchor="middle" fontSize={7.2} fontFamily="var(--font-mono)" fill={highlighted ? '#dc2626' : undefined} className={!highlighted ? 'fill-slate-500 dark:fill-slate-400' : ''}>
+            {value}
+          </text>
+        </>
+      )}
+    </g>
+  );
+}
+
+export function DiodeSymbol({
+  x,
+  y,
+  label,
+  value,
+  direction = 'right',
+  schottky = false,
+  highlighted = false,
+  onClick,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  value?: string;
+  direction?: 'right' | 'left' | 'up' | 'down';
+  schottky?: boolean;
+  highlighted?: boolean;
+  onClick?: () => void;
+}) {
+  const rot =
+    direction === 'right' ? 0 : direction === 'down' ? 90 : direction === 'left' ? 180 : -90;
+  const stroke = highlighted ? '#b91c1c' : '#334155';
+  const fill = highlighted ? '#dc2626' : '#334155';
+  return (
+    <g
+      transform={`translate(${x}, ${y})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={onClick ? 'cursor-pointer' : undefined}
+    >
+      <g transform={`rotate(${rot})`}>
+        <line x1={-16} y1={0} x2={-6} y2={0} stroke={stroke} strokeWidth={1.6} />
+        <polygon points="-6,-7 -6,7 7,0" fill={fill} />
+        <line x1={7} y1={-7} x2={7} y2={7} stroke={stroke} strokeWidth={2} />
+        {schottky && (
+          <>
+            <polyline points="4,-7 7,-7 7,-9 10,-9" fill="none" stroke={stroke} strokeWidth={1.2} />
+            <polyline points="4,9 7,9 7,7 10,7" fill="none" stroke={stroke} strokeWidth={1.2} />
+          </>
+        )}
+        <line x1={7} y1={0} x2={16} y2={0} stroke={stroke} strokeWidth={1.6} />
+      </g>
+      <text
+        x={direction === 'up' || direction === 'down' ? 12 : 0}
+        y={direction === 'up' || direction === 'down' ? -2 : -10}
+        textAnchor={direction === 'up' || direction === 'down' ? 'start' : 'middle'}
+        fontSize={7.8}
+        fontWeight={700}
+        fontFamily="var(--font-mono)"
+        fill={highlighted ? '#991b1b' : undefined}
+        className={!highlighted ? 'fill-slate-800 dark:fill-slate-200' : ''}
+      >
+        {label}
+      </text>
+      {value && (
+        <text
+          x={direction === 'up' || direction === 'down' ? 12 : 0}
+          y={direction === 'up' || direction === 'down' ? 8 : 16}
+          textAnchor={direction === 'up' || direction === 'down' ? 'start' : 'middle'}
+          fontSize={7}
+          fontFamily="var(--font-mono)"
+          fill={highlighted ? '#dc2626' : undefined}
+          className={!highlighted ? 'fill-slate-500 dark:fill-slate-400' : ''}
+        >
+          {value}
+        </text>
+      )}
+    </g>
+  );
+}
+
+export function TvsSymbol({
+  x,
+  y,
+  label,
+  value = 'TVS [TBD]',
+  highlighted = false,
+  onClick,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  value?: string;
+  highlighted?: boolean;
+  onClick?: () => void;
+}) {
+  const stroke = highlighted ? '#b91c1c' : '#b45309';
+  return (
+    <g
+      transform={`translate(${x}, ${y})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={onClick ? 'cursor-pointer' : undefined}
+    >
+      <line x1={0} y1={-18} x2={0} y2={-9} stroke={stroke} strokeWidth={1.6} />
+      <polygon points="-6,-9 6,-9 0,0" fill={stroke} />
+      <polyline points="-7,-2 -5,0 5,0 7,2" fill="none" stroke={stroke} strokeWidth={1.8} />
+      <polygon points="-6,9 6,9 0,0" fill={stroke} />
+      <line x1={0} y1={9} x2={0} y2={18} stroke={stroke} strokeWidth={1.6} />
+      <text x={11} y={-2} fontSize={7.8} fontWeight={700} fontFamily="var(--font-mono)" fill={highlighted ? '#991b1b' : '#92400e'}>
+        {label}
+      </text>
+      <text x={11} y={8} fontSize={7} fontFamily="var(--font-mono)" fill={highlighted ? '#dc2626' : '#b45309'}>
+        {value}
+      </text>
+    </g>
+  );
+}
+
+export function CapSymbol({
+  x,
+  y,
+  label,
+  value = 'TBD',
+  vertical = true,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  value?: string;
+  vertical?: boolean;
+}) {
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      {vertical ? (
+        <>
+          <line x1={0} y1={-16} x2={0} y2={-3} className="stroke-slate-700 dark:stroke-slate-300" strokeWidth={1.5} />
+          <line x1={-8} y1={-3} x2={8} y2={-3} className="stroke-slate-800 dark:stroke-slate-200" strokeWidth={2} />
+          <line x1={-8} y1={3} x2={8} y2={3} className="stroke-slate-800 dark:stroke-slate-200" strokeWidth={2} />
+          <line x1={0} y1={3} x2={0} y2={16} className="stroke-slate-700 dark:stroke-slate-300" strokeWidth={1.5} />
+          <text x={11} y={-2} fontSize={7.4} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-800 dark:fill-slate-200">
+            {label}
+          </text>
+          <text x={11} y={7} fontSize={6.9} fontFamily="var(--font-mono)" className="fill-slate-500 dark:fill-slate-400">
+            {value}
+          </text>
+        </>
+      ) : (
+        <>
+          <line x1={-16} y1={0} x2={-3} y2={0} className="stroke-slate-700 dark:stroke-slate-300" strokeWidth={1.5} />
+          <line x1={-3} y1={-8} x2={-3} y2={8} className="stroke-slate-800 dark:stroke-slate-200" strokeWidth={2} />
+          <line x1={3} y1={-8} x2={3} y2={8} className="stroke-slate-800 dark:stroke-slate-200" strokeWidth={2} />
+          <line x1={3} y1={0} x2={16} y2={0} className="stroke-slate-700 dark:stroke-slate-300" strokeWidth={1.5} />
+          <text x={0} y={-11} textAnchor="middle" fontSize={7.4} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-800 dark:fill-slate-200">
+            {label}
+          </text>
+          <text x={0} y={17} textAnchor="middle" fontSize={6.9} fontFamily="var(--font-mono)" className="fill-slate-500 dark:fill-slate-400">
+            {value}
+          </text>
+        </>
+      )}
+    </g>
+  );
+}
+
+export function InductorSymbol({
+  x,
+  y,
+  label,
+  value,
+  onClick,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  value: string;
+  onClick?: () => void;
+}) {
+  return (
+    <g
+      transform={`translate(${x}, ${y})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={onClick ? 'cursor-pointer' : undefined}
+    >
+      <path
+        d="M -26 0 L -18 0 A 4.5 4.5 0 0 1 -9 0 A 4.5 4.5 0 0 1 0 0 A 4.5 4.5 0 0 1 9 0 A 4.5 4.5 0 0 1 18 0 L 26 0"
+        fill="none"
+        stroke="#047857"
+        strokeWidth={2}
+      />
+      <line x1={-18} y1={-8} x2={18} y2={-8} stroke="#047857" strokeWidth={1.2} />
+      <text x={0} y={-12} textAnchor="middle" fontSize={8} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-900 dark:fill-slate-100">
+        {label}
+      </text>
+      <text x={0} y={13} textAnchor="middle" fontSize={7.4} fontFamily="var(--font-mono)" fill="#047857">
+        {value}
+      </text>
+    </g>
+  );
+}
+
+export function OptoSymbol({
+  x,
+  y,
+  label,
+  sublabel,
+  highlighted = false,
+  onClick,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  sublabel: string;
+  highlighted?: boolean;
+  onClick?: () => void;
+}) {
+  const border = highlighted ? '#b91c1c' : '#047857';
+  const bg = highlighted ? '#fef2f2' : '#ecfdf5';
+  return (
+    <g
+      transform={`translate(${x}, ${y})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={onClick ? 'cursor-pointer' : undefined}
+    >
+      <rect x={-48} y={-32} width={96} height={64} rx={4} fill={bg} stroke={border} strokeWidth={highlighted ? 2 : 1.5} />
+      {/* Pin labels */}
+      <text x={-44} y={-17} fontSize={7} fontFamily="var(--font-mono)" fill="#475569">1</text>
+      <text x={-44} y={24} fontSize={7} fontFamily="var(--font-mono)" fill="#475569">2</text>
+      <text x={40} y={-17} fontSize={7} fontFamily="var(--font-mono)" fill="#475569">4</text>
+      <text x={40} y={24} fontSize={7} fontFamily="var(--font-mono)" fill="#475569">3</text>
+      {/* Internal LED (left) */}
+      <line x1={-48} y1={-14} x2={-22} y2={-14} stroke={border} strokeWidth={1.5} />
+      <line x1={-22} y1={-14} x2={-22} y2={-6} stroke={border} strokeWidth={1.5} />
+      <polygon points="-28,-6 -16,-6 -22,6" fill={border} />
+      <line x1={-28} y1={6} x2={-16} y2={6} stroke={border} strokeWidth={1.8} />
+      <line x1={-22} y1={6} x2={-22} y2={14} stroke={border} strokeWidth={1.5} />
+      <line x1={-48} y1={14} x2={-22} y2={14} stroke={border} strokeWidth={1.5} />
+      {/* Optical arrows */}
+      <line x1={-10} y1={-5} x2={4} y2={-1} stroke={border} strokeWidth={1.1} />
+      <polygon points="4,-1 1,-4 1,2" fill={border} />
+      <line x1={-10} y1={4} x2={4} y2={8} stroke={border} strokeWidth={1.1} />
+      <polygon points="4,8 1,5 1,11" fill={border} />
+      {/* Phototransistor (right) */}
+      <line x1={14} y1={-10} x2={14} y2={10} stroke="#0f172a" strokeWidth={2.2} />
+      <polyline points="14,-5 26,-14 48,-14" fill="none" stroke="#0f172a" strokeWidth={1.5} />
+      <polyline points="14,5 26,14 48,14" fill="none" stroke="#0f172a" strokeWidth={1.5} />
+      <polygon points="22,11 26,14 21,15" fill="#0f172a" />
+      <text x={0} y={-37} textAnchor="middle" fontSize={8.5} fontWeight={700} fontFamily="var(--font-mono)" fill={highlighted ? '#991b1b' : '#065f46'}>
+        {label}
+      </text>
+      <text x={0} y={42} textAnchor="middle" fontSize={7.3} fontFamily="var(--font-mono)" fill="#475569">
+        {sublabel}
+      </text>
+    </g>
+  );
+}
+
