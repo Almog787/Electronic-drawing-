@@ -1,31 +1,79 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { Download, FileUp, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { Download, FileUp, FolderOpen, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { BoardDocument } from '@/lib/types';
 
 interface DocumentsViewProps {
   documents: BoardDocument[];
   activeDocId: string;
+  overriddenDocIds: string[];
   onSelectDoc: (docId: string) => void;
   onAddDocument: (doc: BoardDocument) => void;
   onDeleteDocument: (docId: string) => void;
+  onUpdateDoc: (docId: string, updater: (prev: BoardDocument) => BoardDocument) => void;
+  onResetBuiltInDoc: (docId: string) => void;
 }
 
 export default function DocumentsView({
   documents,
   activeDocId,
+  overriddenDocIds,
   onSelectDoc,
   onAddDocument,
   onDeleteDocument,
+  onUpdateDoc,
+  onResetBuiltInDoc,
 }: DocumentsViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    title: '',
+    subtitle: '',
+    partNumber: '',
+    replacementPartNumber: '',
+    softwareCode: '',
+    pcbCode: '',
+    controllerLabel: '',
+    boardMarking: '',
+  });
   const [newTitle, setNewTitle] = useState('');
   const [newManufacturer, setNewManufacturer] = useState('');
   const [newPartNumber, setNewPartNumber] = useState('');
   const [newPcbCode, setNewPcbCode] = useState('');
+
+  const startEditDoc = (doc: BoardDocument) => {
+    setEditingDocId(doc.id);
+    setEditDraft({
+      title: doc.title,
+      subtitle: doc.subtitle,
+      partNumber: doc.partNumber,
+      replacementPartNumber: doc.replacementPartNumber || '',
+      softwareCode: doc.softwareCode || '',
+      pcbCode: doc.pcbCode,
+      controllerLabel: doc.controllerLabel,
+      boardMarking: doc.boardMarking,
+    });
+  };
+
+  const handleSaveEditDoc = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDocId || !editDraft.title.trim()) return;
+    onUpdateDoc(editingDocId, (prev) => ({
+      ...prev,
+      title: editDraft.title.trim(),
+      subtitle: editDraft.subtitle.trim(),
+      partNumber: editDraft.partNumber.trim() || prev.partNumber,
+      replacementPartNumber: editDraft.replacementPartNumber.trim() || undefined,
+      softwareCode: editDraft.softwareCode.trim() || undefined,
+      pcbCode: editDraft.pcbCode.trim() || prev.pcbCode,
+      controllerLabel: editDraft.controllerLabel.trim() || prev.controllerLabel,
+      boardMarking: editDraft.boardMarking.trim() || prev.boardMarking,
+    }));
+    setEditingDocId(null);
+  };
 
   const handleExportDoc = (doc: BoardDocument) => {
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
@@ -266,10 +314,82 @@ export default function DocumentsView({
         </form>
       )}
 
+      {editingDocId && (
+        <form
+          onSubmit={handleSaveEditDoc}
+          className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 rounded-lg p-5 space-y-3"
+        >
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            עריכת פרטי המסמך (נשמר מקומית בדפדפן)
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <input
+              type="text"
+              required
+              value={editDraft.title}
+              onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+              placeholder="כותרת המוצר"
+              className="px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md lg:col-span-2"
+            />
+            <input
+              type="text"
+              value={editDraft.partNumber}
+              onChange={(e) => setEditDraft({ ...editDraft, partNumber: e.target.value })}
+              placeholder="מק״ט ראשי"
+              className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+            <input
+              type="text"
+              value={editDraft.replacementPartNumber}
+              onChange={(e) => setEditDraft({ ...editDraft, replacementPartNumber: e.target.value })}
+              placeholder="מק״ט מחליף"
+              className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+            <input
+              type="text"
+              value={editDraft.softwareCode}
+              onChange={(e) => setEditDraft({ ...editDraft, softwareCode: e.target.value })}
+              placeholder="קוד תוכנה (למשל 79513254)"
+              className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+            <input
+              type="text"
+              value={editDraft.pcbCode}
+              onChange={(e) => setEditDraft({ ...editDraft, pcbCode: e.target.value })}
+              placeholder="קוד PCB"
+              className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+            <input
+              type="text"
+              value={editDraft.controllerLabel}
+              onChange={(e) => setEditDraft({ ...editDraft, controllerLabel: e.target.value })}
+              placeholder="מדבקת בקר"
+              className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md lg:col-span-2"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-md"
+            >
+              שמור שינויים
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingDocId(null)}
+              className="px-4 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-md text-slate-600 dark:text-slate-300"
+            >
+              ביטול
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Documents Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {documents.map((doc) => {
           const isActive = doc.id === activeDocId;
+          const isOverridden = overriddenDocIds.includes(doc.id);
           return (
             <div
               key={doc.id}
@@ -292,6 +412,14 @@ export default function DocumentsView({
                         <span aria-hidden="true">·</span>
                         <span className="text-blue-700 dark:text-blue-400 font-medium">
                           פעיל כעת
+                        </span>
+                      </>
+                    )}
+                    {isOverridden && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-700 dark:text-amber-400 font-medium">
+                          נערך מקומית
                         </span>
                       </>
                     )}
@@ -343,12 +471,31 @@ export default function DocumentsView({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    onClick={() => startEditDoc(doc)}
+                    className="px-2.5 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1"
+                    title="ערוך מטא-דאטה"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    ערוך
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleExportDoc(doc)}
                     className="px-3 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    ייצא JSON
+                    JSON
                   </button>
+                  {doc.isBuiltIn && isOverridden && (
+                    <button
+                      type="button"
+                      onClick={() => onResetBuiltInDoc(doc.id)}
+                      className="p-2 rounded-md border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                      title="שחזר לברירת מחדל"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {!doc.isBuiltIn && (
                     <button
                       type="button"

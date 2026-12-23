@@ -1,0 +1,131 @@
+# איפיון טכני מלא לייצור שרטוט אלקטרוני (Full PCB Schematic Specification)
+**יעד:** קובץ מקור מלא (Single Source of Truth) עבור סוכן AI / מהנדס לייצור סכימה חשמלית רב-גיליונית (KiCad / Altium / Draw.io / SVG)
+**מוצר:** Crouzet DCmind Brushless – SQ75-1 / SMi22 CANopen
+**מק"טים:** `80350001` (גרסה V1, Obsolete) | מחליף ישיר: `80350004` | קוד תוכנה אפליקטיבית SQ75-1: `79513254`
+**מזהי PCB:** צד כוח `I144-03H1-2.0.2` | מדבקת בקר `79513240-O` (`2025`, `N°Sem. : 02`) | סימוני לוח: `TTE2 / TTEMLB-A / E85416 / 94V-0`, `UL94V0`, מדבקת `TEST ICT OK`
+
+---
+
+## 1. חוקי עבודה קשיחים לסוכן שמייצר את השרטוט
+1. **הבחנת אמינות מחייבת:** כל רכיב, ערך, חיבור או מק"ט מסומן באחת מ-4 התוויות הבאות:
+   - `[VERIFIED]` — אומת ישירות ממדבקות, צילומי PCB או תיעוד רשמי.
+   - `[REF-TOPOLOGY]` — טופולוגיית ייחוס תקנית מדפי נתונים/App Notes של יצרני הרכיבים שעל הלוח (למשל `SN6501 + 760390014`, `LM5101`, `dsPIC33`). יש לצייר בהתאם, אך לסמן כהפניה עד אימות פינים במולטימטר.
+   - `[LIKELY]` — זיהוי סביר מסימון חלקי על גבי ה-PCB; חובה לסמן `VERIFY`.
+   - `[TBD]` / `[FAULT]` — רכיב מוסתר (תחת פד תרמי/לכה) או חשוד בתקלה; חובה למסגר בקו מקווקו/אדום.
+2. **איסור המצאת ערכים:** אין להמציא מספרי פינים לא מאומתים ל-`dsPIC33` או ערכי נגדים/קבלים מדויקים שאינם ב-BOM.
+3. **מבנה גיליונות:** יש לבנות **8 גיליונות היררכיים** (סעיף 6) עם שמות רשתות (Net Labels) זהים וחד-ערכיים.
+
+---
+
+## 2. מידע נוסף שנאסף מהרשת (Web-Verified Reference Data)
+
+### א. כבלי היצרן הרשמיים ואביזרים (מתוך Crouzet Overview & Starter Kit `79513105`)
+| פריט | מק"ט Crouzet | מפרט רשמי |
+| --- | --- | --- |
+| **Starter Kit (SQ75 CANopen)** | `79513105` | תוכנת DCmind Soft + כבלים + מתאם PEAK USB-to-CAN (`IPEH-002021`) |
+| **כבל כוח (Power M16)** | `79298664` | אורך `3 מ'`, חתך **`AWG18`** (ב-Manual מומלץ גם `AWG14` בכבל מסוכך לזרמים גבוהים/מרחקים) |
+| **כבל I/O (M16 18-pin)** | `79513106` | אורך `3 מ'`, חתך **`AWG24`**, מסוכך |
+| **כבל CAN (M12 5-pin)** | `27358015` | אורך `1 מ'`, חתך **`AWG26`**, מסוכך |
+| **נגד טרמינציה CANopen** | `27358014` | נגד סיום לקו CANopen (M12) |
+| **מארז תקשורת / BOM** | `EN79513105FR_A` | מציין קובץ אפליקציה `79513254` עבור `SMI22CANOPEN SQ75-1` |
+
+### ב. סכמת ייחוס מאומתת לבידוד ה-CAN (`WE 760390014` + TI `SN6501`)
+- שנאי **`Würth Elektronik 760390014`** (יחס `1:1.3`, `475 µH` min, בידוד `2500 VAC`) הוא בדיוק השנאי שמתוכנן ומומלץ ב-Application Note של TI עבור דרייבר ה-Push-Pull **`SN6501`** (מארז `SOT-23-5`, המרה מבודדת **`5V → 5V`**).
+- בשרטוט גיליון 6 (`Isolated CANopen`), יש לממש טופולוגיית ייחוס תקנית:
+  - צד ראשוני (`5V` / `GND_D`): **`SN6501`** (או דרייבר push-pull שקול `[REF-TOPOLOGY]`) מזין את הסליל האמצעי (Center-Tap) של `760390014`.
+  - צד משני מבודד (`VCC_ISO_5V` / `GND_ISO`): דיודות יישור Schottky כפולות + קבלי סינון + (אופציונלי ב-App Note) LDO `5V` (כגון `TPS76350`) להזנת CAN Transceiver מבודד.
+
+---
+
+## 3. תיאור מעמיק של מבנה ה-PCB וארכיטקטורת הפריסה (Physical & Electrical Layout)
+לוח מרובה שכבות קשיח (Multi-Layer FR-4, דירוג בעירה `UL94V0`) המורכב בגב מארז האלומיניום של המנוע ומנוצל כצלע קירור באמצעות פדים תרמיים אפורים עבים.
+
+1. **אזור כניסת כוח והגנות (קצה צמוד לחוטי הפאזות `V`, `B`, `N`):**
+   - **שורת קצה (Edge Pads):** 4 פדי הלחמה גדולים לאורך הדופן (`2`, `3`, `4`, ופד ללא מספר בצד `N`/הארקת שלדה).
+   - **דרגת הגנה ו-Ballast (צד כוח):** 2 MOSFETים D2PAK בשורה העליונה (אחד אנכי משמאל, אחד אופקי מימין) + 2 דיודות כוח שחורות SMD (`SMC/SMB`) בין `N` ל-`B`.
+   - **בנק קבלים DC-Bus (צד בקר):** 3× קבלים אלקטרוליטיים `160 µF / 100 V` מודבקים בסיליקון נגד רעידות + קבל `10 µF / 100 V` + סליל כוח אפור מסוכך גדול (ספק DC-DC פנימי).
+2. **אינברטר תלת-פאזי (מרכז-עליון של צד הכוח):**
+   - מטריצת **6× MOSFETים D2PAK/TO-263** (3 עמודות = פאזות `V/B/N`, 2 שורות = High-Side / Low-Side), קבלי MLCC חומים גדולים לסינון מיתוג קרוב למתגים, וריבוי מעברי שכבה (Thermal/Current Vias).
+   - חוטי הסטטור מולחמים מעל השורה העליונה: **`V`** (Vert / ירוק), **`B`** (Blanc / לבן), **`N`** (Noir / שחור).
+3. **חישת זרם ובקרת שערים (מרכז הלוח):**
+   - בצד הכוח, מתחת ל-6 ה-MOSFETים: **3× נגדי Shunt מתכתיים/נחושתיים** בצורת U.
+   - מתחת לנגדי ה-Shunt: `QFN` קטן (שמאל), רכיב **`FDMA...`** במארז MicroFET (אמצע, מסובב 90°), ורכיב שחור מרובע חשוד כפגום/שרוף (`FAULT-FLAG-02`, ימין). מתחת לכיתוב `TTE2 / TTEMLB-A / E85416 / 94V-0` יושב IC מלבני SOIC/TSSOP מכוסה לכה.
+   - בצד הבקר (גב לגב): **3× דרייברי חצי-גשר `L5101 / AM`** (`[LIKELY: TI/NS LM5101]`) + רכיב ST TSSOP-14 המסומן **`MRC914`** (`[LIKELY: מגבר שרת מרובע לחישת זרם, ייתכן TSV914]`).
+4. **לוגיקה ובקרה (קצה נגדי לאזור הכוח):**
+   - **MCU:** `Microchip dsPIC33EP512MU810-E/PT` (TQFP-100), גביש `TXC 8.00 MHz`, ומייצב `LD33` (`3.3V`).
+   - על ה-Silkscreen מודפסים אזהרות **ESD**, **מתח גבוה** ו**משטח חם** שמפרידות ויזואלית בין מישור הכוח ללוגיקה.
+   - רכיב IC שחור מרובע נוסף מוסתר חלקית במשחה תרמית אפורה בצד הבקר (מתחת לאזור `N/B/V`).
+5. **מחסומי בידוד גלווני וממשקי חוץ (צד בקר):**
+   - **אי בידוד CAN:** שנאי **`WE 760390014`** (`2500 VAC`) -> מפריד בין `GND_D` ל-`GND_ISO`.
+   - **אי בידוד I/O ו-STO:** מחבר **`2×10` (20-pin)** שחור + **2× אופטו-קופלרים `TLP293` (`P293 BLTB`)** (`3750 Vrms`).
+   - **ממשק שירות/אביזרים:** שקע **Micro-USB B** + שני מחברי JST לבנים קטנים.
+
+---
+
+## 4. נתוני מערכת ומיפוי מחברים (`[VERIFIED]`)
+
+| פרמטר | ערך |
+| --- | --- |
+| מתח כניסה (`POWER_IN`) | `24 VDC` נומינלי (`9–75 VDC` טווח עבודה, מקס' מוחלט `75 VDC`) |
+| זרם | מדבקה: `12.5 A` | Datasheet @24V: `15.4 A` נומינלי / `34.5 A` מקס' | הגנת שיא `75 A` (2s) |
+| מהירות / אנקודר | `3000 RPM` | אנקודר מגנטי פנימי `4096 PPR` |
+| הגנות טמפרטורה | חיישן PCB (`-40°C..+110°C`) + 3 תרמיסטורים בסטטור (`120°C`) |
+| CANopen | CiA DS 301/402, Node ID `0x20`, Baud `1000 kbps` |
+
+### J1 — POWER (M16 3-pin Male | HUMMEL `7.850.000.000`)
+- `1`: `SHUNT_PLUS` (Ballast — נגד חיצוני אופייני `2.2 Ω`, **אסור לקצר `0 Ω`!**)
+- `2`: `POWER_IN` (`9–75 VDC`, מומלץ נתיך UL248-5 + קבל חיצוני `1000 µF/A`)
+- `3`: `GND_PWR` (`0V`)
+
+### J2 — CAN (M12 5-pin Male | Molex `1200708205`)
+- `1`: `NC` | `2`: `NC` | `3`: `GND_ISO` | `4`: `CAN_H` (`2.75–4.5V`) | `5`: `CAN_L` (`0.5–2.25V`)
+
+### J3 — I/O (M16 18-pin Male | HUMMEL `7.850.000.000`)
+- `1`: `VLOGIC` (`9–75 VDC` אופציונלי) | `2, 9, 14`: `GND_D` (`0V`)
+- `3–4`: `AN_1` (`INPUT_6`), `AN_2` (`INPUT_5`) — `Z=107.2 kΩ`, Low `-90..2V`, High `4.6..90V`, 0–10V 10-bit
+- `5–8`: `INPUT_1..4` — `Z=200 kΩ`, Low `-90..2.4V`, High `4.5..90V`
+- `10–13`: `OUTPUT_1..4` — `V_OL` טיפ' `5 mV`, מקס' `24V` (הערת סתירה: Datasheet `50 mA / 600 mA sink` מול Manual `10 mA`)
+- `15–16`: `STO_2-`, `STO_2+` | `17–18`: `STO_1-`, `STO_1+` — דיפרנציאלי מבודד (High `4.6–75V` חובה להפעלת דרגת הכוח)
+
+### J4 — Micro-USB B
+- `0`: `SHIELD` | `1`: `VBUS` | `2`: `USB_D-` | `3`: `USB_D+` | `4`: `NC` | `5`: `GND_USB`
+
+---
+
+## 5. דגלי תקלה ומנגנוני כשל (Fault & Surge Analysis)
+1. **`FAULT-FLAG-01` — גשר קצר (`0 Ω`) במקום נגד Shunt/Ballast + כבל לא רשמי (קריטי):**
+   - **תצפית:** כבל/גשר עטוף בידוד מתכווץ שחור מקצר ישירות בין פד **`3`** (גוש בדיל גדול/סימני חום) לפד שמימין ל-**`N`**, ועובר פיזית מעל פד **`4`**.
+   - **מנגנון כשל:** הפעלת מעגל ה-Ballast על גשר `0 Ω` מייצרת **`Dead Short` על ה-DC-Bus**. בשילוב כבל לא רשמי (השראות טפילית גבוהה $V = L \cdot dI/dt$ ו/או סיכוך וחתך `0V` לא תקינים), נוצרים נחשולי מתח חדים ששורפים את ה-**TVS** ואת **דיודת הכניסה**, מעמיסים עד הרס את **MOSFET ה-Shunt/Ballast**, ודרך **Ground Bounce** או כשל משני במסילת האספקה הפנימית יכולים לפגוע גם ב**מעגל ה-Enable / כניסות הבקרה**.
+   - **בדיקת חובה:** לנתק את הגשר לפני כל מדידה/הפעלה, ולמפות ברציפות את פדים `2`, `3`, `4` והפד שמימין ל-`N` מול `J1 Pins 1/2/3`.
+2. **`FAULT-FLAG-02` — רכיב שחור מתחת לנגד ה-Shunt הימני (צד הכוח):**
+   - פני שטח חריגים (שלפוחית / שכבה מבריקה). דורש ניקוי ב-IPA ובדיקה תחת זכוכית מגדלת.
+3. **קודי שגיאה CANopen להצלבה (מתוך Manual):**
+   - `0x2280` (Over-current DC-Bus/פאזה) | `0x2291–0x2293` (קצר בפאזה A/B/C) | `0x22A0–0x22A3` (סטייה בחישת זרם התחלתית) | `0x5400` (כשל דרגת כוח) | `0x5430` (כשל דרגת כניסה) | `0xFF60` (STO מופעל).
+
+---
+
+## 6. ארכיטקטורת 8 גיליונות השרטוט (Hierarchical Sheets)
+1. **Sheet 1 — System Block Diagram:** מפת בלוקים, מסילות מתח (`POWER_IN`, `3.3V`, `5V_ISO`), מחסומי בידוד (`CAN`, `STO`).
+2. **Sheet 2 — Power Input, Edge Pads, TVS/Diode & Ballast/Shunt:** `J1`, פדי קצה `2/3/4`, 2 MOSFETים D2PAK `[TBD]`, 2 דיודות SMC/SMB `[TBD]`, אזהרה אדומה **`FAULT-FLAG-01`**, קבלים `3×160µF/100V` + `10µF/100V`, ספק DC-DC פנימי + `LD33`.
+3. **Sheet 3 — 3-Phase Inverter Bridge:** 6× D2PAK MOSFETs `[TBD]`, 3× דרייברים `L5101 / AM` `[LIKELY: LM5101]`, מעגלי Bootstrap, יציאות `V/B/N`.
+4. **Sheet 4 — Current Sensing & Analog:** 3× נגדי Shunt נחושתיים `[TBD mΩ]`, קווי Kelvin sensing אל `MRC914` `[LIKELY / VERIFY]`, `QFN [TBD]`, `FDMA... [TBD]`, דגל **`FAULT-FLAG-02`**.
+5. **Sheet 5 — MCU Core (`dsPIC33EP512MU810-E/PT`):** TQFP-100, גביש `TXC 8.00 MHz`, `3.3V` מ-`LD33`, קווי `PWM1..3 H/L`, `ADC`, `ECAN1`, `USB`, `QEI/SPI`, `LED_RUN/ERR`.
+6. **Sheet 6 — Isolated CANopen (`[REF-TOPOLOGY]`):** `SN6501` -> `WE 760390014` (`5V->5V`, `2500 VAC`) -> יישור וייצוב -> CAN Transceiver `[TBD]` + TVS/ESD -> `J2`.
+7. **Sheet 7 — I/O, STO Safety & USB:** מחבר `2×10`, `2× TLP293` (`P293 BLTB`), `INPUT_1–4`, `AN_1/2`, `OUTPUT_1–4`, `J4 Micro-USB`, 2× מחברי JST לבנים `[TBD]`.
+8. **Sheet 8 — BOM & Verification Checklist:** BOM מלא עם עמודת `Status` + טבלת בדיקות רציפות ודיודה לסגירת ה-netlist.
+
+---
+
+## 7. קישורים רשמיים ומקורות טכניים לסוכן
+- Crouzet `80350001` Datasheet: https://media.crouzet.com/catalog/_datasheet/pdf/en/MO_BL_DM_SQ75-datasheet-80350001.pdf
+- Crouzet SQ75 / SMi22 Product User Manual: https://media.crouzet.com/catalog/_notice/pdf/MO_BL_DM_SQ75_CANopen-SMi22_ProductUserManual.pdf
+- Crouzet SQ75 Overview PDF: https://media.crouzet.com/catalog/_datasheet/pdf/en/MO_BL_DM_SQ75_Overview_EN.pdf
+- Crouzet Starter Kit BOM (`79513105`): https://www.mouser.com/pdfdocs/EN79513105FR_A_StarterkitBOM_SQ75.pdf
+- Crouzet `80350001` 2D Drawing: https://media.crouzet.com/catalog/_2D/pdf/MO_BL_DM_SQ75_Dimensions%2080350001_V1.pdf
+- Microchip `dsPIC33EP512MU810`: https://www.microchip.com/en-us/product/dspic33ep512mu810
+- Microchip `dsPIC33EP512MU810` 100-pin PIM Info Sheet: https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ProductDocuments/MISC/PIM_810_infosheet.pdf
+- TI `LM5101B` Gate Driver: https://www.ti.com/lit/gpn/LM5101B
+- TI `SN6501` Transformer Driver: https://www.ti.com/lit/ds/symlink/sn6501.pdf
+- TI App Note (`SN6501` + `760390014`): https://e2e.ti.com/cfs-file/__key/telligent-evolution-components-attachments/00-138-01-00-00-83-67-56/Isolated-Power-Supplies-with-SN6501.pdf
+- Würth Elektronik `760390014`: https://www.we-online.com/components/products/datasheet/760390014.pdf
+- Toshiba `TLP293`: https://toshiba.semicon-storage.com/ap-en/semiconductor/product/isolators-solid-state-relays/detail.TLP293.html

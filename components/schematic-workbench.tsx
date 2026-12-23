@@ -6,11 +6,13 @@ import { Download, Moon, Sun } from 'lucide-react';
 import type { AppView, BoardDocument, TechnicianState } from '@/lib/types';
 import { INITIAL_DOCUMENTS } from '@/lib/crouzet-80350001';
 import SchematicViewer from './schematic-viewer';
+import Pcb3dViewer from './pcb-3d-viewer';
 import DiagnosticsView from './diagnostics-view';
 import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
 
 const STORAGE_DOCS_KEY = 'schematic-workbench-custom-docs-v1';
+const STORAGE_OVERRIDES_KEY = 'schematic-workbench-doc-overrides-v1';
 const STORAGE_TECH_PREFIX = 'schematic-workbench-tech-v1-';
 const STORAGE_THEME_KEY = 'schematic-workbench-theme-v1';
 
@@ -25,6 +27,7 @@ const EMPTY_TECH_STATE: TechnicianState = {
 export default function SchematicWorkbench() {
   const [view, setView] = useState<AppView>('schematics');
   const [customDocs, setCustomDocs] = useState<BoardDocument[]>([]);
+  const [docOverridesById, setDocOverridesById] = useState<Record<string, BoardDocument>>({});
   const [activeDocId, setActiveDocId] = useState<string>(INITIAL_DOCUMENTS[0].id);
   const [activeSheetId, setActiveSheetId] = useState<number>(1);
   const [selectedNet, setSelectedNet] = useState<string | null>(null);
@@ -50,6 +53,12 @@ export default function SchematicWorkbench() {
           if (Array.isArray(parsed)) setCustomDocs(parsed);
         }
 
+        const savedOverridesRaw = localStorage.getItem(STORAGE_OVERRIDES_KEY);
+        if (savedOverridesRaw) {
+          const parsed = JSON.parse(savedOverridesRaw) as Record<string, BoardDocument>;
+          if (parsed && typeof parsed === 'object') setDocOverridesById(parsed);
+        }
+
         const savedTechRaw = localStorage.getItem(`${STORAGE_TECH_PREFIX}${INITIAL_DOCUMENTS[0].id}`);
         if (savedTechRaw) {
           setTechStateByDoc({
@@ -70,14 +79,20 @@ export default function SchematicWorkbench() {
   }, [isDark]);
 
   const documents = useMemo(
-    () => [...INITIAL_DOCUMENTS, ...customDocs],
-    [customDocs]
+    () => [
+      ...INITIAL_DOCUMENTS.map((d) => docOverridesById[d.id] || d),
+      ...customDocs,
+    ],
+    [docOverridesById, customDocs]
   );
 
   const activeDoc = useMemo(
     () => documents.find((d) => d.id === activeDocId) || documents[0],
     [documents, activeDocId]
   );
+
+  const overriddenDocIds = useMemo(() => Object.keys(docOverridesById), [docOverridesById]);
+  const hasActiveOverride = Boolean(docOverridesById[activeDoc.id]);
 
   const activeTechState = techStateByDoc[activeDoc.id] || EMPTY_TECH_STATE;
 
@@ -141,6 +156,51 @@ export default function SchematicWorkbench() {
     }
   };
 
+  const handleUpdateDocById = (docId: string, updater: (prev: BoardDocument) => BoardDocument) => {
+    const builtIn = INITIAL_DOCUMENTS.find((d) => d.id === docId);
+    if (builtIn) {
+      setDocOverridesById((prevAll) => {
+        const current = prevAll[docId] || builtIn;
+        const updated = updater(current);
+        const next = { ...prevAll, [docId]: updated };
+        try {
+          localStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore quota errors
+        }
+        return next;
+      });
+      return;
+    }
+
+    setCustomDocs((prev) => {
+      const next = prev.map((d) => (d.id === docId ? updater(d) : d));
+      try {
+        localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateActiveDoc = (updater: (prev: BoardDocument) => BoardDocument) => {
+    handleUpdateDocById(activeDoc.id, updater);
+  };
+
+  const handleResetBuiltInDoc = (docId: string) => {
+    setDocOverridesById((prevAll) => {
+      const next = { ...prevAll };
+      delete next[docId];
+      try {
+        localStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+      return next;
+    });
+  };
+
   const handleSelectDoc = (docId: string) => {
     setActiveDocId(docId);
     setActiveSheetId(1);
@@ -201,8 +261,16 @@ export default function SchematicWorkbench() {
     setView('diagnostics');
   };
 
+  const handleInspectComponentInSchematic = (componentId: string, sheetId: number) => {
+    setActiveSheetId(sheetId);
+    setSelectedNet(null);
+    setSelectedComponent(componentId);
+    setView('schematics');
+  };
+
   const navItems: Array<{ id: AppView; label: string }> = [
     { id: 'schematics', label: 'שרטוטים' },
+    { id: 'pcb3d', label: 'תלת-ממד' },
     { id: 'diagnostics', label: 'אבחון תקלות' },
     { id: 'specs', label: 'מפרט ו־BOM' },
     { id: 'documents', label: 'מסמכים' },
@@ -275,6 +343,14 @@ export default function SchematicWorkbench() {
             <span className="text-slate-500 dark:text-slate-400 hidden md:inline tabular-nums">
               רציפות: {checkedCount}/{totalChecks}
             </span>
+            {hasActiveOverride && (
+              <>
+                <span className="text-slate-300 dark:text-slate-700 hidden lg:inline" aria-hidden="true">·</span>
+                <span className="text-amber-700 dark:text-amber-400 hidden lg:inline font-medium">
+                  שינויים נשמרו מקומית
+                </span>
+              </>
+            )}
           </div>
 
           <button
@@ -309,6 +385,16 @@ export default function SchematicWorkbench() {
               onSelectNet={setSelectedNet}
               onSelectComponent={setSelectedComponent}
               onOpenDiagnosticsForFlag={handleOpenDiagnosticsForFlag}
+              onUpdateDoc={handleUpdateActiveDoc}
+            />
+          )}
+
+          {view === 'pcb3d' && (
+            <Pcb3dViewer
+              doc={activeDoc}
+              isDark={isDark}
+              onJumpToSheet={handleJumpToSheet}
+              onInspectComponentInSchematic={handleInspectComponentInSchematic}
             />
           )}
 
@@ -318,21 +404,29 @@ export default function SchematicWorkbench() {
               techState={activeTechState}
               focusedFlagId={focusedFlagId}
               onUpdateTechState={handleUpdateTechState}
+              onUpdateDoc={handleUpdateActiveDoc}
               onJumpToSheet={handleJumpToSheet}
             />
           )}
 
           {view === 'specs' && (
-            <SpecsBomView doc={activeDoc} onJumpToSheet={handleJumpToSheet} />
+            <SpecsBomView
+              doc={activeDoc}
+              onJumpToSheet={handleJumpToSheet}
+              onUpdateDoc={handleUpdateActiveDoc}
+            />
           )}
 
           {view === 'documents' && (
             <DocumentsView
               documents={documents}
               activeDocId={activeDoc.id}
+              overriddenDocIds={overriddenDocIds}
               onSelectDoc={handleSelectDoc}
               onAddDocument={handleAddDocument}
               onDeleteDocument={handleDeleteDocument}
+              onUpdateDoc={handleUpdateDocById}
+              onResetBuiltInDoc={handleResetBuiltInDoc}
             />
           )}
         </motion.div>

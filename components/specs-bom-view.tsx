@@ -1,19 +1,79 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowUpLeft, Check, Copy, Download, ExternalLink, Search } from 'lucide-react';
-import type { BoardDocument, VerificationStatus } from '@/lib/types';
+import {
+  ArrowUpLeft,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  BoardDocument,
+  BomItem,
+  OfficialAccessory,
+  OfficialLink,
+  SystemParameter,
+  VerificationStatus,
+} from '@/lib/types';
 import { STATUS_META } from '@/lib/status-styles';
 
 interface SpecsBomViewProps {
   doc: BoardDocument;
   onJumpToSheet: (sheetId: number, netName?: string) => void;
+  onUpdateDoc: (updater: (prev: BoardDocument) => BoardDocument) => void;
 }
 
-export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) {
+const ALL_STATUSES: VerificationStatus[] = ['VERIFIED', 'REF-TOPOLOGY', 'LIKELY', 'TBD', 'FAULT'];
+
+export default function SpecsBomView({ doc, onJumpToSheet, onUpdateDoc }: SpecsBomViewProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | VerificationStatus>('ALL');
   const [bomQuery, setBomQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Edit / add state for System Parameters
+  const [editingParamId, setEditingParamId] = useState<string | null>(null);
+  const [paramDraft, setParamDraft] = useState<SystemParameter | null>(null);
+  const [addingParam, setAddingParam] = useState(false);
+
+  // Edit / add state for Accessories
+  const [addingAcc, setAddingAcc] = useState(false);
+  const [accDraft, setAccDraft] = useState<OfficialAccessory>({
+    id: '',
+    item: '',
+    partNumber: '',
+    spec: '',
+  });
+
+  // Edit / add state for BOM
+  const [editingBomId, setEditingBomId] = useState<string | null>(null);
+  const [addingBom, setAddingBom] = useState(false);
+  const [bomDraft, setBomDraft] = useState<BomItem>({
+    id: '',
+    designator: '',
+    qty: 1,
+    marking: '',
+    description: '',
+    package: '',
+    status: 'TBD',
+    sheetIds: [1],
+    notes: '',
+    datasheetUrl: '',
+  });
+  const [bomSheetsText, setBomSheetsText] = useState('1');
+
+  // Add state for Official Links
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkDraft, setLinkDraft] = useState<OfficialLink>({
+    label: '',
+    category: 'IC Datasheet',
+    url: '',
+  });
 
   const filteredBom = useMemo(() => {
     const q = bomQuery.trim().toLowerCase();
@@ -65,23 +125,234 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
     setTimeout(() => setCopiedId(null), 1600);
   };
 
+  const startEditParam = (p: SystemParameter) => {
+    setEditingParamId(p.id);
+    setAddingParam(false);
+    setParamDraft({ ...p });
+  };
+
+  const startAddParam = () => {
+    setAddingParam(true);
+    setEditingParamId(null);
+    setParamDraft({
+      id: `param-${Date.now()}`,
+      label: '',
+      value: '',
+      source: 'מדידת מעבדה',
+      status: 'VERIFIED',
+    });
+  };
+
+  const saveParam = () => {
+    if (!paramDraft || !paramDraft.label.trim()) return;
+    onUpdateDoc((prev) => {
+      const exists = prev.systemParameters.some((x) => x.id === paramDraft.id);
+      return {
+        ...prev,
+        systemParameters: exists
+          ? prev.systemParameters.map((x) => (x.id === paramDraft.id ? paramDraft : x))
+          : [...prev.systemParameters, paramDraft],
+      };
+    });
+    setEditingParamId(null);
+    setAddingParam(false);
+    setParamDraft(null);
+  };
+
+  const deleteParam = (id: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      systemParameters: prev.systemParameters.filter((x) => x.id !== id),
+    }));
+  };
+
+  const saveAccessory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accDraft.item.trim() || !accDraft.partNumber.trim()) return;
+    const nextAcc: OfficialAccessory = {
+      ...accDraft,
+      id: `acc-${Date.now()}`,
+    };
+    onUpdateDoc((prev) => ({
+      ...prev,
+      officialAccessories: [...(prev.officialAccessories || []), nextAcc],
+    }));
+    setAccDraft({ id: '', item: '', partNumber: '', spec: '' });
+    setAddingAcc(false);
+  };
+
+  const deleteAccessory = (id: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      officialAccessories: (prev.officialAccessories || []).filter((x) => x.id !== id),
+    }));
+  };
+
+  const startEditBom = (item: BomItem) => {
+    setEditingBomId(item.id);
+    setAddingBom(false);
+    setBomDraft({ ...item, notes: item.notes || '', datasheetUrl: item.datasheetUrl || '' });
+    setBomSheetsText(item.sheetIds.join(', '));
+  };
+
+  const startAddBom = () => {
+    setAddingBom(true);
+    setEditingBomId(null);
+    setBomDraft({
+      id: `bom-${Date.now()}`,
+      designator: '',
+      qty: 1,
+      marking: '',
+      description: '',
+      package: '',
+      status: 'TBD',
+      sheetIds: [1],
+      notes: '',
+      datasheetUrl: '',
+    });
+    setBomSheetsText('1');
+  };
+
+  const saveBom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bomDraft.designator.trim()) return;
+    const parsedSheets = bomSheetsText
+      .split(/[,\s;]+/)
+      .map((n) => parseInt(n, 10))
+      .filter((n) => !Number.isNaN(n) && n >= 1 && n <= Math.max(8, doc.sheets.length));
+    const itemToSave: BomItem = {
+      ...bomDraft,
+      qty: Math.max(1, Number(bomDraft.qty) || 1),
+      sheetIds: parsedSheets.length > 0 ? parsedSheets : [1],
+      notes: bomDraft.notes?.trim() || undefined,
+      datasheetUrl: bomDraft.datasheetUrl?.trim() || undefined,
+    };
+    onUpdateDoc((prev) => {
+      const exists = prev.bom.some((x) => x.id === itemToSave.id);
+      return {
+        ...prev,
+        bom: exists
+          ? prev.bom.map((x) => (x.id === itemToSave.id ? itemToSave : x))
+          : [itemToSave, ...prev.bom],
+      };
+    });
+    setEditingBomId(null);
+    setAddingBom(false);
+  };
+
+  const deleteBom = (id: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      bom: prev.bom.filter((x) => x.id !== id),
+    }));
+  };
+
+  const saveLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkDraft.label.trim() || !linkDraft.url.trim()) return;
+    onUpdateDoc((prev) => ({
+      ...prev,
+      officialLinks: [...prev.officialLinks, { ...linkDraft }],
+    }));
+    setLinkDraft({ label: '', category: 'IC Datasheet', url: '' });
+    setAddingLink(false);
+  };
+
+  const deleteLink = (url: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      officialLinks: prev.officialLinks.filter((l) => l.url !== url),
+    }));
+  };
+
   return (
     <div className="space-y-6">
       {/* System Parameters */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               נתוני מערכת ומתחים
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono" dir="ltr">
-              {doc.partNumber} · Replacement: {doc.replacementPartNumber || '—'} · PCB: {doc.pcbCode}
+              {doc.partNumber}
+              {doc.lifecycleStatus ? ` (${doc.lifecycleStatus})` : ''}
+              {' · '}Replacement: {doc.replacementPartNumber || '—'}
+              {doc.softwareCode ? ` · SW: ${doc.softwareCode}` : ''}
+              {' · '}PCB: {doc.pcbCode}
             </p>
           </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono" dir="ltr">
-            {doc.boardMarking}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono hidden xl:inline" dir="ltr">
+              {doc.boardMarking}
+            </span>
+            <button
+              type="button"
+              onClick={startAddParam}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              הוסף פרמטר
+            </button>
+          </div>
         </div>
+
+        {(addingParam || editingParamId) && paramDraft && (
+          <div className="p-4 bg-blue-50/60 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-900 grid grid-cols-1 md:grid-cols-5 gap-2.5">
+            <input
+              type="text"
+              value={paramDraft.label}
+              onChange={(e) => setParamDraft({ ...paramDraft, label: e.target.value })}
+              placeholder="שם פרמטר"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="text"
+              value={paramDraft.value}
+              onChange={(e) => setParamDraft({ ...paramDraft, value: e.target.value })}
+              placeholder="ערך מפרט"
+              className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+            />
+            <input
+              type="text"
+              value={paramDraft.source}
+              onChange={(e) => setParamDraft({ ...paramDraft, source: e.target.value })}
+              placeholder="מקור"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <div className="flex items-center gap-1.5">
+              <select
+                value={paramDraft.status}
+                onChange={(e) => setParamDraft({ ...paramDraft, status: e.target.value as VerificationStatus })}
+                className="flex-1 px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              >
+                {ALL_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={saveParam}
+                className="px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+              >
+                שמור
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingParamId(null);
+                  setAddingParam(false);
+                  setParamDraft(null);
+                }}
+                className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs">
@@ -91,6 +362,7 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
                 <th className="py-2.5 px-5 font-medium">ערך מפרט</th>
                 <th className="py-2.5 px-5 font-medium">מקור</th>
                 <th className="py-2.5 px-5 font-medium">סטטוס</th>
+                <th className="py-2.5 px-4 font-medium w-20">פעולות</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -110,9 +382,141 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
                     <td className={`py-2.5 px-5 font-medium whitespace-nowrap ${sm.textClass}`}>
                       {sm.glyph} {sm.labelHe}
                     </td>
+                    <td className="py-2.5 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditParam(p)}
+                          className="p-1 text-slate-400 hover:text-blue-600"
+                          title="ערוך"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteParam(p.id)}
+                          className="p-1 text-slate-400 hover:text-red-600"
+                          title="מחק"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Official Cables & Accessories */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              כבלי היצרן הרשמיים ואביזרים
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              מתוך Crouzet Overview ו־Starter Kit <span className="font-mono" dir="ltr">79513105</span> (קובץ אפליקציה{' '}
+              <span className="font-mono" dir="ltr">{doc.softwareCode || '79513254'}</span>).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAddingAcc((v) => !v)}
+            className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            הוסף כבל / אביזר
+          </button>
+        </div>
+
+        {addingAcc && (
+          <form
+            onSubmit={saveAccessory}
+            className="p-4 bg-blue-50/60 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-900 grid grid-cols-1 md:grid-cols-4 gap-2.5"
+          >
+            <input
+              type="text"
+              required
+              value={accDraft.item}
+              onChange={(e) => setAccDraft({ ...accDraft, item: e.target.value })}
+              placeholder="שם הפריט (חובה)"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="text"
+              required
+              value={accDraft.partNumber}
+              onChange={(e) => setAccDraft({ ...accDraft, partNumber: e.target.value })}
+              placeholder="מק״ט (חובה)"
+              className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="text"
+              value={accDraft.spec}
+              onChange={(e) => setAccDraft({ ...accDraft, spec: e.target.value })}
+              placeholder="מפרט (אורך, חתך, סיכוך...)"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="submit"
+                className="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+              >
+                שמור אביזר
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingAcc(false)}
+                className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th className="py-2.5 px-5 font-medium">פריט</th>
+                <th className="py-2.5 px-5 font-medium">מק״ט יצרן</th>
+                <th className="py-2.5 px-5 font-medium">מפרט רשמי</th>
+                <th className="py-2.5 px-4 font-medium w-14"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {(doc.officialAccessories || []).map((acc) => (
+                <tr key={acc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="py-2.5 px-5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                    {acc.item}
+                  </td>
+                  <td className="py-2.5 px-5 font-mono font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap" dir="ltr">
+                    {acc.partNumber}
+                  </td>
+                  <td className="py-2.5 px-5 text-slate-600 dark:text-slate-300">{acc.spec}</td>
+                  <td className="py-2.5 px-4 text-left">
+                    <button
+                      type="button"
+                      onClick={() => deleteAccessory(acc.id)}
+                      className="p-1 text-slate-400 hover:text-red-600"
+                      title="מחק אביזר"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {(!doc.officialAccessories || doc.officialAccessories.length === 0) && (
+                <tr>
+                  <td colSpan={4} className="py-4 px-5 text-center text-slate-400">
+                    אין כבלים או אביזרים רשומים. לחץ על &quot;הוסף כבל / אביזר&quot;.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -134,7 +538,10 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {doc.boardZones.map((zone) => (
-              <div key={zone.id} className="px-5 py-3.5 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-2 lg:gap-6">
+              <div
+                key={zone.id}
+                className="px-5 py-3.5 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-2 lg:gap-6"
+              >
                 <div>
                   <div className="text-[11px] font-mono text-slate-400 tabular-nums">
                     {zone.order} · {zone.side}
@@ -273,27 +680,26 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
         </div>
       </section>
 
-      {/* Filterable BOM Table */}
+      {/* Filterable & Editable BOM Table */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              טבלת רכיבים מרכזיים (BOM ראשוני)
+              טבלת רכיבים מרכזיים (BOM · ניתן לעריכה והוספה)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              מציג {filteredBom.length} מתוך {doc.bom.length} שורות BOM
+              מציג {filteredBom.length} מתוך {doc.bom.length} שורות BOM · כל שינוי נשמר מקומית בדפדפן
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Segmented Filter */}
-            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700">
-              {(['ALL', 'VERIFIED', 'LIKELY', 'TBD', 'FAULT'] as const).map((status) => (
+            <div className="flex flex-wrap items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700">
+              {(['ALL', ...ALL_STATUSES] as const).map((status) => (
                 <button
                   key={status}
                   type="button"
                   onClick={() => setStatusFilter(status)}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
                     statusFilter === status
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -311,9 +717,18 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
                 value={bomQuery}
                 onChange={(e) => setBomQuery(e.target.value)}
                 placeholder="חפש רכיב / סימון..."
-                className="pr-8 pl-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md w-44 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                className="pr-8 pl-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md w-40 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={startAddBom}
+              className="px-3 py-1.5 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              הוסף רכיב
+            </button>
 
             <button
               type="button"
@@ -321,10 +736,105 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
               className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              ייצא CSV
+              CSV
             </button>
           </div>
         </div>
+
+        {(addingBom || editingBomId) && (
+          <form
+            onSubmit={saveBom}
+            className="p-4 bg-blue-50/60 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-900 space-y-2.5"
+          >
+            <div className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+              {addingBom ? 'הוספת שורת BOM חדשה' : `עריכת רכיב: ${bomDraft.designator}`}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+              <input
+                type="text"
+                required
+                value={bomDraft.designator}
+                onChange={(e) => setBomDraft({ ...bomDraft, designator: e.target.value })}
+                placeholder="Designator (למשל R12)"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <input
+                type="number"
+                min={1}
+                value={bomDraft.qty}
+                onChange={(e) => setBomDraft({ ...bomDraft, qty: Number(e.target.value) })}
+                placeholder="כמות"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <input
+                type="text"
+                value={bomDraft.marking}
+                onChange={(e) => setBomDraft({ ...bomDraft, marking: e.target.value })}
+                placeholder="סימון פיזי על PCB"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+              />
+              <input
+                type="text"
+                value={bomDraft.package}
+                onChange={(e) => setBomDraft({ ...bomDraft, package: e.target.value })}
+                placeholder="מארז (SOT-23 / D2PAK)"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <select
+                value={bomDraft.status}
+                onChange={(e) => setBomDraft({ ...bomDraft, status: e.target.value as VerificationStatus })}
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              >
+                {ALL_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+              <input
+                type="text"
+                value={bomDraft.description}
+                onChange={(e) => setBomDraft({ ...bomDraft, description: e.target.value })}
+                placeholder="תיאור וזיהוי"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+              />
+              <input
+                type="text"
+                value={bomDraft.notes || ''}
+                onChange={(e) => setBomDraft({ ...bomDraft, notes: e.target.value })}
+                placeholder="הערות אימות / תקלה"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+              />
+              <input
+                type="text"
+                value={bomSheetsText}
+                onChange={(e) => setBomSheetsText(e.target.value)}
+                placeholder="גיליונות (למשל 2, 3)"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  className="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+                >
+                  שמור
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBomId(null);
+                    setAddingBom(false);
+                  }}
+                  className="px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded text-slate-600 dark:text-slate-300"
+                >
+                  ביטול
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs">
@@ -336,6 +846,7 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
                 <th className="py-2.5 px-4 font-medium">זיהוי ומארז</th>
                 <th className="py-2.5 px-4 font-medium">סטטוס</th>
                 <th className="py-2.5 px-4 font-medium">גיליונות</th>
+                <th className="py-2.5 px-4 font-medium w-20">עריכה</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -389,6 +900,26 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
                         ))}
                       </div>
                     </td>
+                    <td className="py-2.5 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditBom(item)}
+                          className="p-1 text-slate-400 hover:text-blue-600"
+                          title="ערוך רכיב"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteBom(item.id)}
+                          className="p-1 text-slate-400 hover:text-red-600"
+                          title="מחק רכיב"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -398,29 +929,96 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
       </section>
 
       {/* Official Links */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-3">
-          קישורים רשמיים ותיעוד יצרן
-        </h2>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            קישורים רשמיים ומקורות טכניים ({doc.officialLinks.length})
+          </h2>
+          <button
+            type="button"
+            onClick={() => setAddingLink((v) => !v)}
+            className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            הוסף קישור
+          </button>
+        </div>
+
+        {addingLink && (
+          <form onSubmit={saveLink} className="p-3 bg-blue-50/60 dark:bg-blue-950/30 rounded-md border border-blue-200 dark:border-blue-900 grid grid-cols-1 md:grid-cols-4 gap-2">
+            <input
+              type="text"
+              required
+              value={linkDraft.label}
+              onChange={(e) => setLinkDraft({ ...linkDraft, label: e.target.value })}
+              placeholder="שם המסמך"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="text"
+              value={linkDraft.category}
+              onChange={(e) => setLinkDraft({ ...linkDraft, category: e.target.value })}
+              placeholder="קטגוריה"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="url"
+              required
+              value={linkDraft.url}
+              onChange={(e) => setLinkDraft({ ...linkDraft, url: e.target.value })}
+              placeholder="https://..."
+              dir="ltr"
+              className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="submit"
+                className="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+              >
+                שמור
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingLink(false)}
+                className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {doc.officialLinks.map((link) => (
-            <a
+            <div
               key={link.url}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
               className="p-3 rounded-md border border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 transition-colors flex items-center justify-between gap-2 group"
             >
-              <div className="min-w-0">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {link.category}
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {link.category}
+                  </div>
+                  <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-700 dark:group-hover:text-blue-400">
+                    {link.label}
+                  </div>
                 </div>
-                <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-700 dark:group-hover:text-blue-400">
-                  {link.label}
-                </div>
-              </div>
-              <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 shrink-0" />
-            </a>
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 shrink-0" />
+              </a>
+              <button
+                type="button"
+                onClick={() => deleteLink(link.url)}
+                className="p-1 text-slate-300 hover:text-red-600 shrink-0"
+                title="הסר קישור"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           ))}
         </div>
       </section>

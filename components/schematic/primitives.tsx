@@ -21,6 +21,8 @@ export function statusColor(status: VerificationStatus, isDark?: boolean) {
   switch (status) {
     case 'VERIFIED':
       return isDark ? '#34d399' : '#047857';
+    case 'REF-TOPOLOGY':
+      return isDark ? '#38bdf8' : '#0369a1';
     case 'LIKELY':
       return isDark ? '#fbbf24' : '#b45309';
     case 'FAULT':
@@ -169,7 +171,7 @@ export function SchematicFrame({
         <rect
           x={0}
           y={0}
-          width={490}
+          width={620}
           height={42}
           rx={3}
           className="fill-slate-50/90 dark:fill-slate-900/90 stroke-slate-300 dark:stroke-slate-700"
@@ -178,18 +180,21 @@ export function SchematicFrame({
         <text x={12} y={16} fontSize={8.5} fontWeight={600} fontFamily="var(--font-mono)" className="fill-slate-500 dark:fill-slate-400">
           LEGEND (Click any wire or block to inspect):
         </text>
-        <g transform="translate(12, 29)" fontSize={9.5} fontFamily="var(--font-mono)">
-          <line x1={0} y1={0} x2={18} y2={0} stroke="#047857" strokeWidth={2.5} />
-          <text x={24} y={3} className="fill-slate-700 dark:fill-slate-300">VERIFIED</text>
+        <g transform="translate(12, 29)" fontSize={9.2} fontFamily="var(--font-mono)">
+          <line x1={0} y1={0} x2={16} y2={0} stroke="#047857" strokeWidth={2.5} />
+          <text x={22} y={3} className="fill-slate-700 dark:fill-slate-300">VERIFIED</text>
 
-          <line x1={96} y1={0} x2={114} y2={0} stroke="#b45309" strokeWidth={2} strokeDasharray="4 2" />
-          <text x={120} y={3} className="fill-slate-700 dark:fill-slate-300">LIKELY / VERIFY</text>
+          <line x1={88} y1={0} x2={106} y2={0} stroke="#0369a1" strokeWidth={2} strokeDasharray="6 2" />
+          <text x={112} y={3} className="fill-slate-700 dark:fill-slate-300">REF-TOPOLOGY</text>
 
-          <line x1={238} y1={0} x2={256} y2={0} stroke="#64748b" strokeWidth={1.8} strokeDasharray="3 3" />
-          <text x={262} y={3} className="fill-slate-700 dark:fill-slate-300">TBD (Unconfirmed)</text>
+          <line x1={212} y1={0} x2={230} y2={0} stroke="#b45309" strokeWidth={2} strokeDasharray="4 2" />
+          <text x={236} y={3} className="fill-slate-700 dark:fill-slate-300">LIKELY</text>
 
-          <line x1={388} y1={0} x2={406} y2={0} stroke="#b91c1c" strokeWidth={2.5} />
-          <text x={412} y={3} fill="#b91c1c" fontWeight={700}>FAULT FLAG</text>
+          <line x1={296} y1={0} x2={314} y2={0} stroke="#64748b" strokeWidth={1.8} strokeDasharray="3 3" />
+          <text x={320} y={3} className="fill-slate-700 dark:fill-slate-300">TBD (Hidden)</text>
+
+          <line x1={420} y1={0} x2={438} y2={0} stroke="#b91c1c" strokeWidth={2.5} />
+          <text x={444} y={3} fill="#b91c1c" fontWeight={700}>FAULT FLAG</text>
         </g>
       </g>
     </g>
@@ -306,7 +311,7 @@ export function BlockNode({
 }) {
   const isSelected = Boolean(componentId && selectedComponent === componentId);
   const stroke = isSelected ? '#2563eb' : statusColor(status);
-  const isDashed = status === 'TBD' || status === 'LIKELY';
+  const isDashed = status === 'TBD' || status === 'LIKELY' || status === 'REF-TOPOLOGY';
 
   return (
     <g

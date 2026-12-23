@@ -1,4 +1,4 @@
-export type VerificationStatus = 'VERIFIED' | 'LIKELY' | 'TBD' | 'FAULT';
+export type VerificationStatus = 'VERIFIED' | 'REF-TOPOLOGY' | 'LIKELY' | 'TBD' | 'FAULT';
 
 export type FaultState = 'pending' | 'inspecting' | 'ok' | 'defect';
 
@@ -82,6 +82,13 @@ export interface OfficialLink {
   url: string;
 }
 
+export interface OfficialAccessory {
+  id: string;
+  item: string;
+  partNumber: string;
+  spec: string;
+}
+
 export interface NetMetadata {
   name: string;
   displayLabel?: string;
@@ -132,6 +139,8 @@ export interface BoardDocument {
   manufacturer: string;
   partNumber: string;
   replacementPartNumber?: string;
+  softwareCode?: string;
+  lifecycleStatus?: string;
   pcbCode: string;
   controllerLabel: string;
   boardMarking: string;
@@ -141,6 +150,7 @@ export interface BoardDocument {
   boardSummary?: string;
   boardZones?: BoardZone[];
   thermalNotes?: string[];
+  officialAccessories?: OfficialAccessory[];
   systemParameters: SystemParameter[];
   connectors: ConnectorSpec[];
   sheets: SchematicSheetMeta[];
@@ -161,4 +171,4 @@ export interface TechnicianState {
   customChecks: ContinuityCheckItem[];
 }
 
-export type AppView = 'schematics' | 'diagnostics' | 'specs' | 'documents';
+export type AppView = 'schematics' | 'pcb3d' | 'diagnostics' | 'specs' | 'documents';

@@ -24,6 +24,17 @@ export const STATUS_META: Record<
     borderClass: 'border-emerald-300 dark:border-emerald-800',
     dotColor: '#047857',
   },
+  'REF-TOPOLOGY': {
+    labelHe: 'טופולוגיית ייחוס',
+    labelEn: 'REF-TOPOLOGY',
+    glyph: '◈',
+    stroke: '#0369a1',
+    strokeDash: '7 3',
+    textClass: 'text-sky-800 dark:text-sky-300',
+    bgClass: 'bg-sky-50 dark:bg-sky-950/50',
+    borderClass: 'border-sky-300 dark:border-sky-800',
+    dotColor: '#0369a1',
+  },
   LIKELY: {
     labelHe: 'סביר — לאימות',
     labelEn: 'LIKELY',

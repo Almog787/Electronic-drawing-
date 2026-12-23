@@ -8,6 +8,7 @@ import {
   Grid,
   Layers,
   Maximize2,
+  Pencil,
   Printer,
   RotateCcw,
   Search,
@@ -15,7 +16,7 @@ import {
   ZoomOut,
   X,
 } from 'lucide-react';
-import type { BoardDocument } from '@/lib/types';
+import type { BoardDocument, VerificationStatus } from '@/lib/types';
 import { STATUS_META } from '@/lib/status-styles';
 import {
   Sheet1SystemBlock,
@@ -41,6 +42,7 @@ interface SchematicViewerProps {
   onSelectNet: (netName: string | null) => void;
   onSelectComponent: (componentId: string | null) => void;
   onOpenDiagnosticsForFlag: (flagId: string) => void;
+  onUpdateDoc: (updater: (prev: BoardDocument) => BoardDocument) => void;
 }
 
 export default function SchematicViewer({
@@ -54,6 +56,7 @@ export default function SchematicViewer({
   onSelectNet,
   onSelectComponent,
   onOpenDiagnosticsForFlag,
+  onUpdateDoc,
 }: SchematicViewerProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -65,6 +68,26 @@ export default function SchematicViewer({
   const [showStatusOverlays, setShowStatusOverlays] = useState(true);
   const [showFaultFlags, setShowFaultFlags] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [editMode, setEditMode] = useState<'none' | 'component' | 'net' | 'sheet'>('none');
+  const [compDraft, setCompDraft] = useState({
+    title: '',
+    value: '',
+    package: '',
+    status: 'TBD' as VerificationStatus,
+    description: '',
+    warning: '',
+  });
+  const [netDraft, setNetDraft] = useState({
+    domain: '',
+    voltageSpec: '',
+    status: 'TBD' as VerificationStatus,
+    description: '',
+  });
+  const [sheetDraft, setSheetDraft] = useState({
+    titleHe: '',
+    summary: '',
+    status: 'TBD' as VerificationStatus,
+  });
 
   const activeSheet = useMemo(
     () => doc.sheets.find((s) => s.id === activeSheetId) || doc.sheets[0],
@@ -73,6 +96,97 @@ export default function SchematicViewer({
 
   const selectedNetInfo = selectedNet ? doc.nets[selectedNet] : null;
   const selectedCompInfo = selectedComponent ? doc.components[selectedComponent] : null;
+
+  const openCompEdit = () => {
+    if (!selectedCompInfo) return;
+    setCompDraft({
+      title: selectedCompInfo.title,
+      value: selectedCompInfo.value,
+      package: selectedCompInfo.package,
+      status: selectedCompInfo.status,
+      description: selectedCompInfo.description,
+      warning: selectedCompInfo.warning || '',
+    });
+    setEditMode('component');
+  };
+
+  const saveCompEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCompInfo) return;
+    onUpdateDoc((prev) => ({
+      ...prev,
+      components: {
+        ...prev.components,
+        [selectedCompInfo.id]: {
+          ...prev.components[selectedCompInfo.id],
+          title: compDraft.title.trim() || selectedCompInfo.title,
+          value: compDraft.value.trim(),
+          package: compDraft.package.trim(),
+          status: compDraft.status,
+          description: compDraft.description.trim(),
+          warning: compDraft.warning.trim() || undefined,
+        },
+      },
+    }));
+    setEditMode('none');
+  };
+
+  const openNetEdit = () => {
+    if (!selectedNetInfo) return;
+    setNetDraft({
+      domain: selectedNetInfo.domain,
+      voltageSpec: selectedNetInfo.voltageSpec,
+      status: selectedNetInfo.status,
+      description: selectedNetInfo.description,
+    });
+    setEditMode('net');
+  };
+
+  const saveNetEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedNetInfo) return;
+    onUpdateDoc((prev) => ({
+      ...prev,
+      nets: {
+        ...prev.nets,
+        [selectedNetInfo.name]: {
+          ...prev.nets[selectedNetInfo.name],
+          domain: netDraft.domain.trim(),
+          voltageSpec: netDraft.voltageSpec.trim(),
+          status: netDraft.status,
+          description: netDraft.description.trim(),
+        },
+      },
+    }));
+    setEditMode('none');
+  };
+
+  const openSheetEdit = () => {
+    setSheetDraft({
+      titleHe: activeSheet.titleHe,
+      summary: activeSheet.summary,
+      status: activeSheet.status,
+    });
+    setEditMode('sheet');
+  };
+
+  const saveSheetEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateDoc((prev) => ({
+      ...prev,
+      sheets: prev.sheets.map((s) =>
+        s.id === activeSheet.id
+          ? {
+              ...s,
+              titleHe: sheetDraft.titleHe.trim() || s.titleHe,
+              summary: sheetDraft.summary.trim(),
+              status: sheetDraft.status,
+            }
+          : s
+      ),
+    }));
+    setEditMode('none');
+  };
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -542,16 +656,92 @@ export default function SchematicViewer({
                       {STATUS_META[selectedCompInfo.status].glyph} {STATUS_META[selectedCompInfo.status].labelHe} ({selectedCompInfo.status})
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectComponent(null)}
-                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                    aria-label="סגור פרטים"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={openCompEdit}
+                      className="p-1 text-slate-400 hover:text-blue-600"
+                      title="ערוך רכיב"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditMode('none');
+                        onSelectComponent(null);
+                      }}
+                      className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      aria-label="סגור פרטים"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
+                {editMode === 'component' ? (
+                  <form onSubmit={saveCompEdit} className="space-y-2 text-xs">
+                    <input
+                      type="text"
+                      value={compDraft.title}
+                      onChange={(e) => setCompDraft({ ...compDraft, title: e.target.value })}
+                      placeholder="כותרת"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <input
+                      type="text"
+                      value={compDraft.value}
+                      onChange={(e) => setCompDraft({ ...compDraft, value: e.target.value })}
+                      placeholder="ערך"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <input
+                      type="text"
+                      value={compDraft.package}
+                      onChange={(e) => setCompDraft({ ...compDraft, package: e.target.value })}
+                      placeholder="מארז"
+                      className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <select
+                      value={compDraft.status}
+                      onChange={(e) => setCompDraft({ ...compDraft, status: e.target.value as VerificationStatus })}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    >
+                      <option value="VERIFIED">VERIFIED</option>
+                      <option value="REF-TOPOLOGY">REF-TOPOLOGY</option>
+                      <option value="LIKELY">LIKELY</option>
+                      <option value="TBD">TBD</option>
+                      <option value="FAULT">FAULT</option>
+                    </select>
+                    <textarea
+                      rows={3}
+                      value={compDraft.description}
+                      onChange={(e) => setCompDraft({ ...compDraft, description: e.target.value })}
+                      placeholder="תיאור / ממצאי בדיקה"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded resize-none"
+                    />
+                    <input
+                      type="text"
+                      value={compDraft.warning}
+                      onChange={(e) => setCompDraft({ ...compDraft, warning: e.target.value })}
+                      placeholder="אזהרה (אופציונלי)"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button type="submit" className="flex-1 py-1.5 bg-blue-700 text-white rounded font-medium">
+                        שמור מקומית
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditMode('none')}
+                        className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded"
+                      >
+                        ביטול
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                <>
                 <div className="space-y-2.5 text-xs">
                   <div>
                     <div className="text-slate-500 dark:text-slate-400 mb-0.5">ערך / תיאור</div>
@@ -580,6 +770,7 @@ export default function SchematicViewer({
                         key={net}
                         type="button"
                         onClick={() => {
+                          setEditMode('none');
                           onSelectComponent(null);
                           onSelectNet(net);
                         }}
@@ -605,6 +796,8 @@ export default function SchematicViewer({
                     </a>
                   </div>
                 )}
+                </>
+                )}
               </>
             ) : selectedNetInfo ? (
               <>
@@ -620,16 +813,78 @@ export default function SchematicViewer({
                       {STATUS_META[selectedNetInfo.status].glyph} {STATUS_META[selectedNetInfo.status].labelHe} ({selectedNetInfo.status})
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectNet(null)}
-                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                    aria-label="סגור פרטים"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={openNetEdit}
+                      className="p-1 text-slate-400 hover:text-blue-600"
+                      title="ערוך רשת"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditMode('none');
+                        onSelectNet(null);
+                      }}
+                      className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      aria-label="סגור פרטים"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
+                {editMode === 'net' ? (
+                  <form onSubmit={saveNetEdit} className="space-y-2 text-xs">
+                    <input
+                      type="text"
+                      value={netDraft.domain}
+                      onChange={(e) => setNetDraft({ ...netDraft, domain: e.target.value })}
+                      placeholder="תחום / Domain"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <input
+                      type="text"
+                      value={netDraft.voltageSpec}
+                      onChange={(e) => setNetDraft({ ...netDraft, voltageSpec: e.target.value })}
+                      placeholder="מפרט מתח / אות"
+                      className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    />
+                    <select
+                      value={netDraft.status}
+                      onChange={(e) => setNetDraft({ ...netDraft, status: e.target.value as VerificationStatus })}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                    >
+                      <option value="VERIFIED">VERIFIED</option>
+                      <option value="REF-TOPOLOGY">REF-TOPOLOGY</option>
+                      <option value="LIKELY">LIKELY</option>
+                      <option value="TBD">TBD</option>
+                      <option value="FAULT">FAULT</option>
+                    </select>
+                    <textarea
+                      rows={3}
+                      value={netDraft.description}
+                      onChange={(e) => setNetDraft({ ...netDraft, description: e.target.value })}
+                      placeholder="תיאור הרשת"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded resize-none"
+                    />
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button type="submit" className="flex-1 py-1.5 bg-blue-700 text-white rounded font-medium">
+                        שמור מקומית
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditMode('none')}
+                        className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded"
+                      >
+                        ביטול
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                <>
                 <div className="space-y-2.5 text-xs">
                   <div>
                     <div className="text-slate-500 dark:text-slate-400 mb-0.5">מפרט מתח / אות</div>
@@ -670,19 +925,73 @@ export default function SchematicViewer({
                     })}
                   </div>
                 </div>
+                </>
+                )}
               </>
             ) : (
               <>
                 <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
-                    {activeSheet.code} · INSPECTOR
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
+                        {activeSheet.code} · INSPECTOR
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
+                        {activeSheet.titleHe}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openSheetEdit}
+                      className="p-1 text-slate-400 hover:text-blue-600"
+                      title="ערוך פרטי גיליון"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {activeSheet.titleHe}
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
-                    {activeSheet.summary}
-                  </p>
+                  {editMode === 'sheet' ? (
+                    <form onSubmit={saveSheetEdit} className="space-y-2 mt-2 text-xs">
+                      <input
+                        type="text"
+                        value={sheetDraft.titleHe}
+                        onChange={(e) => setSheetDraft({ ...sheetDraft, titleHe: e.target.value })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                      />
+                      <select
+                        value={sheetDraft.status}
+                        onChange={(e) => setSheetDraft({ ...sheetDraft, status: e.target.value as VerificationStatus })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                      >
+                        <option value="VERIFIED">VERIFIED</option>
+                        <option value="REF-TOPOLOGY">REF-TOPOLOGY</option>
+                        <option value="LIKELY">LIKELY</option>
+                        <option value="TBD">TBD</option>
+                        <option value="FAULT">FAULT</option>
+                      </select>
+                      <textarea
+                        rows={3}
+                        value={sheetDraft.summary}
+                        onChange={(e) => setSheetDraft({ ...sheetDraft, summary: e.target.value })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded resize-none"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button type="submit" className="flex-1 py-1.5 bg-blue-700 text-white rounded font-medium">
+                          שמור
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditMode('none')}
+                          className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded"
+                        >
+                          ביטול
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                      {activeSheet.summary}
+                    </p>
+                  )}
                 </div>
 
                 {/* Key Nets for active sheet */}

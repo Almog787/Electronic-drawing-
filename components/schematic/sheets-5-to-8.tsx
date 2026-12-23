@@ -159,36 +159,68 @@ export function Sheet6CanInterface(props: SheetRenderProps) {
   return (
     <SchematicFrame doc={doc} sheet={sheet}>
       <text x={40} y={54} fontSize={14} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-900 dark:fill-slate-100">
-        ISOLATED CANOPEN INTERFACE — WE 760390014 & J2 (M12 5-PIN)
+        ISOLATED CANOPEN INTERFACE — SN6501 + WE 760390014 [REF-TOPOLOGY]
+      </text>
+      <text x={40} y={71} fontSize={9.6} fontFamily="var(--font-mono)" fill="#0369a1">
+        TI App Note Reference: SN6501 (SOT-23-5) → WE 760390014 (1:1.3, 475 µH, 2500 VAC) → Schottky + Filter + Opt. TPS76350 → J2
       </text>
 
       {/* Isolation Barrier dashed vertical line */}
-      <line x1={520} y1={96} x2={520} y2={585} stroke="#0369a1" strokeWidth={2} strokeDasharray="8 6" />
-      <rect x={442} y={96} width={156} height={24} rx={3} fill="#e0f2fe" stroke="#0369a1" strokeWidth={1} />
-      <text x={520} y={112} textAnchor="middle" fontSize={9.5} fontWeight={700} fontFamily="var(--font-mono)" fill="#0c4a6e">
+      <line x1={485} y1={96} x2={485} y2={610} stroke="#0369a1" strokeWidth={2} strokeDasharray="8 6" />
+      <rect x={407} y={96} width={156} height={24} rx={3} fill="#e0f2fe" stroke="#0369a1" strokeWidth={1} />
+      <text x={485} y={112} textAnchor="middle" fontSize={9.5} fontWeight={700} fontFamily="var(--font-mono)" fill="#0c4a6e">
         2500 VAC ISOLATION
       </text>
 
-      <text x={240} y={132} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-600 dark:fill-slate-300">
-        LOGIC DOMAIN (MCU Side)
+      <text x={235} y={132} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-600 dark:fill-slate-300">
+        LOGIC DOMAIN (MCU Side · GND_D)
       </text>
-      <text x={820} y={132} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-600 dark:fill-slate-300">
-        ISOLATED CAN DOMAIN (Bus Side)
+      <text x={830} y={132} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-600 dark:fill-slate-300">
+        ISOLATED CAN DOMAIN (Bus Side · GND_ISO)
       </text>
+
+      {/* TI App Note Primary Supply */}
+      <NetTag x={42} y={222} net="V5_LOGIC" selectedNet={selectedNet} onSelectNet={onSelectNet} />
+      <WireNet d="M 134 222 L 195 222" net="V5_LOGIC" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} dashed color="#0369a1" label="5V" labelX={164} labelY={214} />
+
+      {/* SN6501 Push-Pull Transformer Driver [REF-TOPOLOGY] */}
+      <BlockNode
+        x={195}
+        y={162}
+        w={175}
+        h={120}
+        title="U_SN6501"
+        lines={[
+          'TI Push-Pull Driver',
+          'SOT-23-5 · 5V → 5V',
+          'Drives Center-Tap Pri.',
+          '(Verify on PCB)',
+        ]}
+        status="REF-TOPOLOGY"
+        componentId="U_SN6501"
+        selectedComponent={selectedComponent}
+        showStatusOverlays={showStatusOverlays}
+        onSelect={() => onSelectComponent('U_SN6501')}
+      />
+      <GroundSymbol x={282} y={282} label="GND_D" />
+
+      {/* Push-Pull Drive lines (D1, Center-Tap, D2) */}
+      <WireNet d="M 370 198 L 410 198" net="V5_LOGIC" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} dashed color="#0369a1" label="D1" labelX={390} labelY={191} />
+      <WireNet d="M 370 222 L 410 222" net="V5_LOGIC" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#0369a1" label="CT" labelX={390} labelY={215} />
+      <WireNet d="M 370 246 L 410 246" net="V5_LOGIC" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} dashed color="#0369a1" label="D2" labelX={390} labelY={239} />
 
       {/* Transformer WE 760390014 */}
       <BlockNode
-        x={415}
-        y={170}
-        w={210}
-        h={126}
+        x={410}
+        y={156}
+        w={152}
+        h={136}
         title="T1: WE 760390014"
         lines={[
-          'Würth Elektronik WE-PPTI',
-          'Push-Pull Transformer',
-          'Isolation: 2500 VAC',
-          'Ratio: 1:1.3 · 475 µH min',
-          'Isolated 5V→5V [LIKELY]',
+          'WE-PPTI Push-Pull',
+          'Ratio: 1:1.3',
+          '475 µH min',
+          '2500 VAC Iso',
         ]}
         status="VERIFIED"
         componentId="T1_WE"
@@ -197,32 +229,84 @@ export function Sheet6CanInterface(props: SheetRenderProps) {
         onSelect={() => onSelectComponent('T1_WE')}
       />
 
-      {/* Primary/Secondary power rails */}
-      <NetTag x={165} y={232} net="VDD_3V3" selectedNet={selectedNet} onSelectNet={onSelectNet} />
-      <WireNet d="M 245 232 L 415 232" net="VDD_3V3" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#047857" label="Logic Supply" labelX={332} labelY={222} />
+      {/* Secondary Dual Schottky Rectifier + Filter Caps [REF-TOPOLOGY] */}
+      <WireNet d="M 562 204 L 605 204" net="VCC_ISO_5V" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} dashed color="#0369a1" />
+      <WireNet d="M 562 244 L 605 244" net="VCC_ISO_5V" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} dashed color="#0369a1" />
+      <BlockNode
+        x={605}
+        y={162}
+        w={154}
+        h={120}
+        title="D_ISO1..2"
+        lines={[
+          'Dual Schottky Rect.',
+          '+ Filter Caps',
+          'TI App Note Ref.',
+          'Output ~5.3V–5.5V',
+        ]}
+        status="REF-TOPOLOGY"
+        componentId="D_ISO_RECT"
+        selectedComponent={selectedComponent}
+        showStatusOverlays={showStatusOverlays}
+        onSelect={() => onSelectComponent('D_ISO_RECT')}
+      />
 
-      <WireNet d="M 625 232 L 730 232 L 730 340" net="VISO_5V" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2.2} dashed color="#b45309" label="VISO_5V [LIKELY]" labelX={688} labelY={222} />
+      {/* Optional TPS76350 5V LDO [REF-TOPOLOGY] */}
+      <WireNet d="M 759 222 L 800 222" net="VCC_ISO_5V" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} dashed color="#0369a1" />
+      <BlockNode
+        x={800}
+        y={168}
+        w={165}
+        h={106}
+        title="U_ISO_LDO (Opt.)"
+        lines={[
+          'e.g. TPS76350',
+          '5V LDO Regulator',
+          'Optional in App Note',
+        ]}
+        status="REF-TOPOLOGY"
+        componentId="U_ISO_LDO"
+        selectedComponent={selectedComponent}
+        showStatusOverlays={showStatusOverlays}
+        onSelect={() => onSelectComponent('U_ISO_LDO')}
+      />
 
-      {/* MCU ECAN1 nets */}
-      <NetTag x={165} y={392} net="ECAN1_TX" selectedNet={selectedNet} onSelectNet={onSelectNet} />
-      <NetTag x={165} y={442} net="ECAN1_RX" selectedNet={selectedNet} onSelectNet={onSelectNet} />
-      <WireNet d="M 255 392 L 640 392" net="ECAN1_TX" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#2563eb" />
-      <WireNet d="M 255 442 L 640 442" net="ECAN1_RX" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#2563eb" />
+      {/* Isolated 5V rail down to CAN Transceiver */}
+      <WireNet
+        d="M 882 274 L 882 318 L 716 318 L 716 350"
+        net="VCC_ISO_5V"
+        selectedNet={selectedNet}
+        onSelectNet={onSelectNet}
+        strokeWidth={2.2}
+        dashed
+        color="#0369a1"
+        label="VCC_ISO_5V [REF-TOPOLOGY]"
+        labelX={800}
+        labelY={310}
+      />
+
+      {/* MCU ECAN1 nets crossing isolation */}
+      <NetTag x={150} y={398} net="ECAN1_TX" selectedNet={selectedNet} onSelectNet={onSelectNet} />
+      <NetTag x={150} y={448} net="ECAN1_RX" selectedNet={selectedNet} onSelectNet={onSelectNet} />
+      <WireNet d="M 240 398 L 620 398" net="ECAN1_TX" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#2563eb" />
+      <WireNet d="M 240 448 L 620 448" net="ECAN1_RX" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#2563eb" />
+      <text x={392} y={426} textAnchor="middle" fontSize={8.5} fontFamily="var(--font-mono)" fill="#0369a1">
+        Digital Iso / Iso Transceiver [TBD]
+      </text>
 
       {/* CAN Transceiver [TBD] */}
       <BlockNode
-        x={640}
-        y={340}
-        w={188}
-        h={138}
+        x={620}
+        y={350}
+        w={190}
+        h={136}
         title="U_CAN [TBD]"
         lines={[
           'CAN Transceiver',
           '(Isolated / Non-isolated)',
           'Part Number [TBD]',
           'CiA DS 301 / 402',
-          'Baud: 1000 kbps',
-          'Node ID: 0x20',
+          'Baud: 1000 kbps · 0x20',
         ]}
         status="TBD"
         componentId="U_CAN_XCVR"
@@ -233,9 +317,9 @@ export function Sheet6CanInterface(props: SheetRenderProps) {
 
       {/* ESD/TVS Block */}
       <BlockNode
-        x={868}
-        y={358}
-        w={90}
+        x={856}
+        y={366}
+        w={96}
         h={98}
         title="ESD/TVS"
         lines={['Bus Prot.', '[TBD]']}
@@ -245,15 +329,16 @@ export function Sheet6CanInterface(props: SheetRenderProps) {
       />
 
       {/* CAN_H / CAN_L / GND_ISO to J2 */}
-      <WireNet d="M 828 386 L 995 386" net="CAN_H" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2.2} color="#0369a1" label="CAN_H (3.5V)" labelX={914} labelY={376} />
-      <WireNet d="M 828 424 L 995 424" net="CAN_L" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2.2} color="#0284c7" label="CAN_L (1.5V)" labelX={914} labelY={414} />
-      <WireNet d="M 734 478 L 734 522 L 995 522" net="GND_ISO" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#0f172a" label="GND_ISO" labelX={865} labelY={514} />
-      <GroundSymbol x={734} y={522} label="GND_ISO" />
+      <WireNet d="M 810 392 L 995 392" net="CAN_H" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2.2} color="#0369a1" label="CAN_H (3.5V)" labelX={905} labelY={383} />
+      <WireNet d="M 810 432 L 995 432" net="CAN_L" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2.2} color="#0284c7" label="CAN_L (1.5V)" labelX={905} labelY={423} />
+      <WireNet d="M 716 486 L 716 530 L 995 530" net="GND_ISO" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={2} color="#0f172a" label="GND_ISO" labelX={865} labelY={522} />
+      <GroundSymbol x={716} y={530} label="GND_ISO" />
+      <GroundSymbol x={682} y={282} label="GND_ISO" />
 
       {/* J2 Connector */}
       <BlockNode
         x={995}
-        y={316}
+        y={326}
         w={160}
         h={232}
         title="J2 — CAN (M12)"
@@ -454,7 +539,7 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
       acc[item.status] += item.qty;
       return acc;
     },
-    { VERIFIED: 0, LIKELY: 0, TBD: 0, FAULT: 0 }
+    { VERIFIED: 0, 'REF-TOPOLOGY': 0, LIKELY: 0, TBD: 0, FAULT: 0 }
   );
 
   const pct = totalChecks > 0 ? Math.round((checkedCount / totalChecks) * 100) : 0;
@@ -467,20 +552,21 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
 
       {/* Live BOM Status Matrix */}
       {[
-        { label: 'VERIFIED COMPONENTS', count: counts.VERIFIED, color: '#047857', bg: '#ecfdf5', note: 'Confirmed on PCB / Datasheet' },
-        { label: 'LIKELY (TO VERIFY)', count: counts.LIKELY, color: '#b45309', bg: '#fffbeb', note: 'LM5101 / MRC914 / Output' },
-        { label: 'TBD / HIDDEN', count: counts.TBD, color: '#475569', bg: '#f1f5f9', note: 'Under thermal pads / unmarked' },
-        { label: 'FAULT CANDIDATES', count: counts.FAULT, color: '#b91c1c', bg: '#fef2f2', note: 'Requires IPA & continuity test' },
+        { label: 'VERIFIED', count: counts.VERIFIED, color: '#047857', bg: '#ecfdf5', note: 'Confirmed PCB/Doc' },
+        { label: 'REF-TOPOLOGY', count: counts['REF-TOPOLOGY'], color: '#0369a1', bg: '#f0f9ff', note: 'TI App Note Ref.' },
+        { label: 'LIKELY', count: counts.LIKELY, color: '#b45309', bg: '#fffbeb', note: 'LM5101 / MRC914' },
+        { label: 'TBD / HIDDEN', count: counts.TBD, color: '#475569', bg: '#f1f5f9', note: 'Thermal pad / TBD' },
+        { label: 'FAULT FLAGS', count: counts.FAULT, color: '#b91c1c', bg: '#fef2f2', note: 'IPA & Continuity' },
       ].map((card, i) => (
-        <g key={card.label} transform={`translate(${44 + i * 282}, 96)`}>
-          <rect x={0} y={0} width={262} height={116} rx={4} fill={card.bg} stroke={card.color} strokeWidth={1.3} />
-          <text x={16} y={28} fontSize={9.5} fontWeight={700} fontFamily="var(--font-mono)" fill={card.color}>
+        <g key={card.label} transform={`translate(${44 + i * 224}, 96)`}>
+          <rect x={0} y={0} width={212} height={116} rx={4} fill={card.bg} stroke={card.color} strokeWidth={1.3} />
+          <text x={14} y={28} fontSize={9.2} fontWeight={700} fontFamily="var(--font-mono)" fill={card.color}>
             {card.label}
           </text>
-          <text x={16} y={76} fontSize={36} fontWeight={700} fontFamily="var(--font-mono)" fill={card.color}>
+          <text x={14} y={76} fontSize={34} fontWeight={700} fontFamily="var(--font-mono)" fill={card.color}>
             {card.count}
           </text>
-          <text x={16} y={98} fontSize={9.5} fontFamily="var(--font-mono)" fill="#334155">
+          <text x={14} y={98} fontSize={9} fontFamily="var(--font-mono)" fill="#334155">
             {card.note}
           </text>
         </g>
@@ -525,7 +611,25 @@ export function Sheet8VerificationSummary(props: SheetRenderProps) {
           <text x={560} y={18} fontSize={9.6} className="fill-slate-500 dark:fill-slate-400">
             {s.titleHe}
           </text>
-          <text x={1090} y={18} textAnchor="end" fontSize={9.6} fontWeight={700} fontFamily="var(--font-mono)" fill={s.status === 'FAULT' ? '#b91c1c' : s.status === 'LIKELY' ? '#b45309' : '#047857'}>
+          <text
+            x={1090}
+            y={18}
+            textAnchor="end"
+            fontSize={9.6}
+            fontWeight={700}
+            fontFamily="var(--font-mono)"
+            fill={
+              s.status === 'FAULT'
+                ? '#b91c1c'
+                : s.status === 'LIKELY'
+                ? '#b45309'
+                : s.status === 'REF-TOPOLOGY'
+                ? '#0369a1'
+                : s.status === 'TBD'
+                ? '#475569'
+                : '#047857'
+            }
+          >
             [{s.status}] →
           </text>
         </g>

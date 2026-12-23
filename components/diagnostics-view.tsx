@@ -11,10 +11,13 @@ import {
   Search,
   Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   BoardDocument,
   ContinuityCheckItem,
+  EmergencyCode,
+  FaultFlag,
   FaultState,
   TechnicianState,
 } from '@/lib/types';
@@ -25,6 +28,7 @@ interface DiagnosticsViewProps {
   techState: TechnicianState;
   focusedFlagId: string | null;
   onUpdateTechState: (updater: (prev: TechnicianState) => TechnicianState) => void;
+  onUpdateDoc: (updater: (prev: BoardDocument) => BoardDocument) => void;
   onJumpToSheet: (sheetId: number, netName?: string) => void;
 }
 
@@ -33,6 +37,7 @@ export default function DiagnosticsView({
   techState,
   focusedFlagId,
   onUpdateTechState,
+  onUpdateDoc,
   onJumpToSheet,
 }: DiagnosticsViewProps) {
   const [codeQuery, setCodeQuery] = useState('');
@@ -43,6 +48,91 @@ export default function DiagnosticsView({
   const [newCheckTitle, setNewCheckTitle] = useState('');
   const [newCheckTarget, setNewCheckTarget] = useState('');
   const [newCheckExpected, setNewCheckExpected] = useState('');
+
+  const [showAddFlag, setShowAddFlag] = useState(false);
+  const [flagDraft, setFlagDraft] = useState<FaultFlag>({
+    id: '',
+    code: '',
+    title: '',
+    location: '',
+    severity: 'warning',
+    sheetId: 1,
+    relatedNets: [],
+    description: '',
+    recommendedAction: '',
+  });
+
+  const [showAddCode, setShowAddCode] = useState(false);
+  const [codeDraft, setCodeDraft] = useState({
+    code: '',
+    title: '',
+    category: 'בדיקה חדשה',
+    sheetId: 1,
+    description: '',
+    probePoint: '',
+  });
+
+  const handleSaveFlag = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!flagDraft.code.trim() || !flagDraft.title.trim()) return;
+    const id = `FAULT-${Date.now()}`;
+    const nextFlag: FaultFlag = {
+      ...flagDraft,
+      id,
+      code: flagDraft.code.trim(),
+      title: flagDraft.title.trim(),
+      location: flagDraft.location.trim() || 'מיקום מותאם',
+      description: flagDraft.description.trim() || 'תועד ידנית ע"י המשתמש.',
+      recommendedAction: flagDraft.recommendedAction.trim() || 'אימות פיזי במולטימטר.',
+      sheetId: Math.min(Math.max(1, Number(flagDraft.sheetId) || 1), doc.sheets.length),
+    };
+    onUpdateDoc((prev) => ({ ...prev, faultFlags: [...prev.faultFlags, nextFlag] }));
+    setFlagDraft({
+      id: '',
+      code: '',
+      title: '',
+      location: '',
+      severity: 'warning',
+      sheetId: 1,
+      relatedNets: [],
+      description: '',
+      recommendedAction: '',
+    });
+    setShowAddFlag(false);
+  };
+
+  const handleDeleteFlag = (id: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      faultFlags: prev.faultFlags.filter((f) => f.id !== id),
+    }));
+  };
+
+  const handleSaveCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!codeDraft.code.trim() || !codeDraft.title.trim()) return;
+    const nextCode: EmergencyCode = {
+      code: codeDraft.code.trim(),
+      title: codeDraft.title.trim(),
+      category: codeDraft.category.trim() || 'כללי',
+      sheetIds: [Math.min(Math.max(1, Number(codeDraft.sheetId) || 1), doc.sheets.length)],
+      relatedNets: [],
+      description: codeDraft.description.trim() || 'קוד שגיאה שנוסף מקומית.',
+      probePoints: codeDraft.probePoint.trim() ? [codeDraft.probePoint.trim()] : ['בדיקת המשכיות ומתחים'],
+      nextChecks: ['אימות מול Datasheet ותיעוד ממצאים'],
+    };
+    onUpdateDoc((prev) => ({ ...prev, emergencyCodes: [...prev.emergencyCodes, nextCode] }));
+    setSelectedEmergencyCode(nextCode.code);
+    setCodeDraft({ code: '', title: '', category: 'בדיקה חדשה', sheetId: 1, description: '', probePoint: '' });
+    setShowAddCode(false);
+  };
+
+  const handleDeleteCode = (code: string) => {
+    onUpdateDoc((prev) => ({
+      ...prev,
+      emergencyCodes: prev.emergencyCodes.filter((c) => c.code !== code),
+    }));
+  };
 
   const filteredCodes = useMemo(() => {
     const q = codeQuery.trim().toLowerCase();
@@ -209,18 +299,84 @@ export default function DiagnosticsView({
               בחר או חפש קוד שגיאה מתוך המדריך כדי להגיע ישירות לגיליון השרטוט ולנקודות המדידה.
             </p>
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={codeQuery}
-              onChange={(e) => setCodeQuery(e.target.value)}
-              placeholder="חפש קוד (לדוגמה 0x2280, STO)..."
-              aria-label="חפש קוד שגיאה"
-              className="w-full pr-9 pl-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={codeQuery}
+                onChange={(e) => setCodeQuery(e.target.value)}
+                placeholder="חפש קוד (לדוגמה 0x2280, STO)..."
+                aria-label="חפש קוד שגיאה"
+                className="w-full pr-9 pl-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddCode((v) => !v)}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              הוסף קוד
+            </button>
           </div>
         </div>
+
+        {showAddCode && (
+          <form
+            onSubmit={handleSaveCode}
+            className="p-4 bg-blue-50/60 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-900 grid grid-cols-1 md:grid-cols-6 gap-2.5"
+          >
+            <input
+              type="text"
+              required
+              value={codeDraft.code}
+              onChange={(e) => setCodeDraft({ ...codeDraft, code: e.target.value })}
+              placeholder="קוד (למשל 0x3210)"
+              dir="ltr"
+              className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="text"
+              required
+              value={codeDraft.title}
+              onChange={(e) => setCodeDraft({ ...codeDraft, title: e.target.value })}
+              placeholder="כותרת התקלה"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+            />
+            <input
+              type="text"
+              value={codeDraft.probePoint}
+              onChange={(e) => setCodeDraft({ ...codeDraft, probePoint: e.target.value })}
+              placeholder="נקודת מדידה"
+              className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <input
+              type="number"
+              min={1}
+              max={doc.sheets.length}
+              value={codeDraft.sheetId}
+              onChange={(e) => setCodeDraft({ ...codeDraft, sheetId: Number(e.target.value) })}
+              placeholder="גיליון"
+              className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="submit"
+                className="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+              >
+                שמור
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddCode(false)}
+                className="p-1.5 text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-slate-200 dark:divide-slate-800">
           {/* Code List */}
@@ -305,6 +461,14 @@ export default function DiagnosticsView({
                         גיליון {sid}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCode(activeEmergency.code)}
+                      className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600"
+                      title="מחק קוד שגיאה"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -366,14 +530,92 @@ export default function DiagnosticsView({
 
       {/* Section 2: Fault Flag Bench Tracker */}
       <section className="space-y-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            דגלי תקלה והערות ביקורת פיזיות
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            עקוב אחר מצב כל מוקד חשוד ותעד ממצאים — הנתונים נשמרים מקומית בדפדפן.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              דגלי תקלה והערות ביקורת פיזיות
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              עקוב אחר מצב כל מוקד חשוד, הוסף דגלים חדשים ותעד ממצאים — הכל נשמר מקומית בדפדפן.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddFlag((v) => !v)}
+            className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            הוסף דגל תקלה
+          </button>
         </div>
+
+        {showAddFlag && (
+          <form
+            onSubmit={handleSaveFlag}
+            className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 rounded-lg p-4 space-y-2.5"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                required
+                value={flagDraft.code}
+                onChange={(e) => setFlagDraft({ ...flagDraft, code: e.target.value })}
+                placeholder="קוד (למשל FAULT-FLAG-03)"
+                dir="ltr"
+                className="px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <input
+                type="text"
+                required
+                value={flagDraft.title}
+                onChange={(e) => setFlagDraft({ ...flagDraft, title: e.target.value })}
+                placeholder="כותרת הממצא"
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+              />
+              <select
+                value={flagDraft.severity}
+                onChange={(e) =>
+                  setFlagDraft({ ...flagDraft, severity: e.target.value as 'critical' | 'warning' })
+                }
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+              >
+                <option value="critical">קריטי</option>
+                <option value="warning">אזהרה / לבדיקה</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                value={flagDraft.location}
+                onChange={(e) => setFlagDraft({ ...flagDraft, location: e.target.value })}
+                placeholder="מיקום פיזי על ה-PCB"
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+              />
+              <input
+                type="text"
+                value={flagDraft.description}
+                onChange={(e) => setFlagDraft({ ...flagDraft, description: e.target.value })}
+                placeholder="תיאור התקלה"
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded md:col-span-2"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  className="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-700 text-white rounded hover:bg-blue-800"
+                >
+                  שמור דגל
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddFlag(false)}
+                  className="px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded text-slate-600 dark:text-slate-300"
+                >
+                  ביטול
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {doc.faultFlags.map((flag) => {
@@ -404,6 +646,14 @@ export default function DiagnosticsView({
                       {flag.location}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFlag(flag.id)}
+                    className="p-1 text-slate-300 hover:text-red-600"
+                    title="מחק דגל תקלה"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
