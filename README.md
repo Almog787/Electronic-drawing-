@@ -1,11 +1,16 @@
-<div align="center">
+# שרטוט ואבחון לכרטיסי מנוע
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+מערכת תצוגה אינטראקטיבית לשרטוטים חשמליים מרובי-גיליונות ולאבחון תקלות, הכוללת כמסמך ראשון את כרטיס המנוע **Crouzet DCmind Brushless — SQ75 / SMi22 CANopen (`80350001` V1, PCB `I144-03H1-2.0.2`)**.
 
-  <h1>Built with AI Studio</h2>
+## תכונות עיקריות
+- **8 גיליונות שרטוט וקטוריים (SVG)** עם זום/הזזה, סימון שכבות (`VERIFIED` / `LIKELY` / `TBD` / `FAULT`), דגלי תקלה (`FAULT-FLAG-01`, `FAULT-FLAG-02`), ייצוא SVG והדפסה.
+- **קישוריות חוצת-גיליונות (Cross-Probing)**: לחיצה על רשת או רכיב מאירה את כל הקווים שלה ומציגה את פרטיה, המתח, קישור ל-Datasheet ומעבר לגיליונות מקבילים.
+- **אבחון תקלות**: מפענח קודי חירום CANopen (`0x2280`, `0x2291–0x2293`, `0x22A0–0x22A3`, `0x5400`, `0x5430`, `0xFF60`), מעקב אחר דגלי תקלה ורשימת בדיקות רציפות הנשמרות מקומית בדפדפן (`localStorage`) עם ייצוא דוח JSON.
+- **מפרט, מחברים ו-BOM**: טבלאות פינים מלאות ל-`J1`–`J4` (כולל הערת סתירה בתיעוד עבור `OUTPUT_1..4`), סינון BOM וייצוא CSV.
+- **ספריית מסמכים**: תמיכה בהוספה וייבוא/ייצוא של כרטיסי מנוע נוספים בפורמט JSON.
+- **פריסה אוטומטית ל-GitHub Pages**: דרך `.github/workflows/deploy.yml`.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## הפעלת פריסה ב-GitHub Pages
+1. העלה את הקוד למאגר ב-GitHub (ענף `main`).
+2. היכנס אל **Settings → Pages → Build and deployment → Source** ובחר **GitHub Actions**.
+3. בכל Push לענף `main` (או בהפעלה ידנית דרך לשונית **Actions**), האתר נבנה אוטומטית כקובץ סטטי (`./out`) ומתפרסם.
