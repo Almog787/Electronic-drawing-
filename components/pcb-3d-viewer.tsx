@@ -41,8 +41,8 @@ const CAMERA_PRESETS: Record<
   iso: { label: 'איזומטרי', pos: [4.2, 7.6, 8.2], target: [0.1, 0, 0.1] },
   controller: { label: 'צד בקר', pos: [0, 10.6, 0.5], target: [0, 0.1, 0] },
   power: { label: 'צד כוח', pos: [0, -10.6, -0.5], target: [0, -0.1, 0] },
-  enable: { label: 'Enable / STO', pos: [2.4, 3.3, -3.5], target: [2.35, 0.1, -1.35] },
-  edge: { label: 'פדי כוח ופאזות', pos: [-6.4, -4.6, 2.2], target: [-2.8, -0.1, 0.1] },
+  enable: { label: 'TLP293 / JST', pos: [2.4, 3.3, -3.5], target: [2.35, 0.1, -1.35] },
+  edge: { label: 'גשר 0Ω ופאזות', pos: [-6.4, 4.6, 1.8], target: [-3.4, 0.1, -0.2] },
   can: { label: 'בקר ו-CAN', pos: [5.4, 5.2, 4.4], target: [2.8, 0.1, 0.6] },
 };
 
@@ -460,16 +460,16 @@ function createPowerSideTexture(): THREE.CanvasTexture {
     drawViaField(ctx, px, py, 3, 6, 14, '#e3d078');
   }
 
-  // Silkscreen markings: I144-03H1-2.0.2 (top edge, inverted relative to photo)
+  // Silkscreen markings: I144-03H3-2.0.2 (Rev B) / I144-03H1-2.0.2 (Rev A)
   const [idX, idY] = toPx(-1.52, 2.02, w, h, true);
   ctx.save();
   ctx.translate(idX, idY);
   ctx.rotate(Math.PI);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 26px monospace';
+  ctx.font = 'bold 23px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('I144-03H1-2.0.2', 0, 0);
+  ctx.fillText('I144-03H3 / H1-2.0.2', 0, 0);
   ctx.restore();
 
   // Two yellow warning triangles near I144-03H1-2.0.2 (High Voltage & Hot Surface)
@@ -482,7 +482,7 @@ function createPowerSideTexture(): THREE.CanvasTexture {
   const [esdX, esdY] = toPx(2.85, 0.42, w, h, true);
   drawWarningTriangle(ctx, esdX, esdY, 44, 'esd', 0);
 
-  // White UL / board marking: TTE2 / TTEMLB-A / E85416 / 94V-0
+  // White UL / board marking: E471143 / M1 709 / 94V-0 (Rev B)
   const [ttX, ttY] = toPx(1.22, -0.45, w, h, true);
   ctx.save();
   ctx.translate(ttX, ttY);
@@ -490,9 +490,9 @@ function createPowerSideTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#f1f5f9';
   ctx.font = 'bold 18px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('TTE2', 0, -24);
-  ctx.fillText('TTEMLB-A', 0, -4);
-  ctx.fillText('E85416', 0, 16);
+  ctx.fillText('E471143', 0, -24);
+  ctx.fillText('M1 709', 0, -4);
+  ctx.fillText('TTE2/E85416', 0, 16);
   ctx.fillText('94V-0', 0, 36);
   ctx.restore();
 
@@ -715,6 +715,14 @@ function buildCompositePart(
         p2.position.z = -0.23;
         g.add(p, p2);
       }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 192, bg: '#151921', fg: '#cbd5e1', font: 'bold 42px monospace', pinDot: 'tl' }),
+          0.4,
+          0.36,
+          0.091
+        );
+      }
       break;
     }
     case 'diode_smc': {
@@ -729,6 +737,14 @@ function buildCompositePart(
         const end = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.2), shared.metalMat);
         end.position.set(sx, 0.045, 0);
         g.add(end);
+      }
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 160, bg: '#161a22', fg: '#e2e8f0', font: 'bold 40px monospace' }),
+          0.32,
+          0.26,
+          0.169
+        );
       }
       break;
     }
@@ -767,15 +783,32 @@ function buildCompositePart(
       const recess = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.34), shared.darkMetalMat);
       recess.position.set(0, 0.044, -0.08);
       g.add(recess);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(['0.001Ω 1%'], { w: 256, h: 96, bg: '#b06d3c', fg: '#fffbeb', font: 'bold 38px monospace' }),
+          0.54,
+          0.16,
+          0.076
+        );
+      }
       break;
     }
     case 'qfn': {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.075, 0.36), shared.epoxyMat);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.078, 0.38), shared.epoxyMat);
       body.position.set(0, 0.042, 0);
       g.add(body);
-      const pinDot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.01, 10), shared.whitePlasticMat);
-      pinDot.position.set(-0.11, 0.082, -0.11);
-      g.add(pinDot);
+      if (part.marking) {
+        addTopDecal(
+          makeLabelTexture(part.marking, { w: 256, h: 256, bg: '#151921', fg: '#cbd5e1', font: 'bold 42px monospace', pinDot: 'tl' }),
+          0.34,
+          0.34,
+          0.084
+        );
+      } else {
+        const pinDot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.01, 10), shared.whitePlasticMat);
+        pinDot.position.set(-0.11, 0.082, -0.11);
+        g.add(pinDot);
+      }
       break;
     }
     case 'soic': {
@@ -1182,6 +1215,31 @@ function buildCompositePart(
       }
       break;
     }
+    case 'fuse_smd': {
+      // Gold/yellow SMD fuse E / 630mA (below MRC914)
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 0.2), shared.goldMat);
+      body.position.set(0, 0.05, 0);
+      g.add(body);
+      for (const sx of [-0.2, 0.2]) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.094, 0.204), shared.metalMat);
+        cap.position.set(sx, 0.05, 0);
+        g.add(cap);
+      }
+      addTopDecal(
+        makeLabelTexture(part.marking || ['E', '630mA'], {
+          w: 256,
+          h: 128,
+          bg: '#d9a520',
+          fg: '#1e1b18',
+          font: 'bold 40px monospace',
+          lineGap: 48,
+        }),
+        0.31,
+        0.16,
+        0.098
+      );
+      break;
+    }
   }
 
   return g;
@@ -1416,6 +1474,30 @@ export default function Pcb3dViewer({
         scene.add(wireMesh);
       }
 
+      // FAULT-FLAG-01: Black arching 0 Ω shorting bridge wire on Controller Side connecting PAD_3 <-> PAD_1 over PAD_4
+      const bridgeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-3.98, PCB_BOARD_T / 2 + 0.06, 0.56),
+        new THREE.Vector3(-4.04, PCB_BOARD_T / 2 + 0.36, -0.36),
+        new THREE.Vector3(-3.98, PCB_BOARD_T / 2 + 0.06, -1.32),
+      ]);
+      const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.42, metalness: 0.15 });
+      const bridgeJumperMesh = new THREE.Mesh(new THREE.TubeGeometry(bridgeCurve, 22, 0.058, 10, false), bridgeMat);
+      bridgeJumperMesh.castShadow = true;
+      bridgeJumperMesh.visible = true;
+      scene.add(bridgeJumperMesh);
+
+      // FAULT-FLAG-02: Subtle black scorch / soot tint on white 4-pin JST pins (j-jst-1)
+      const scorchMat = new THREE.MeshBasicMaterial({
+        color: 0x18100d,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      });
+      const scorchTintMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.18), scorchMat);
+      scorchTintMesh.position.set(1.28, PCB_BOARD_T / 2 + 0.18, 2.04);
+      scorchTintMesh.visible = true;
+      scene.add(scorchTintMesh);
+
       // Build clickable PCB parts & optional irregular grey thermal paste smears
       const extraTextures: THREE.Texture[] = [];
       const partGroups = new Map<
@@ -1488,6 +1570,8 @@ export default function Pcb3dViewer({
             ? [1.25, 1.1, 1]
             : spec.kind === 'res_smd' || spec.kind === 'diode_sm' || spec.kind === 'tvs_sm'
             ? [0.42, 0.34, 1]
+            : spec.kind === 'fuse_smd'
+            ? [0.62, 0.42, 1]
             : spec.kind === 'opto_so4'
             ? [0.62, 0.52, 1]
             : [0.85, 0.85, 1];
@@ -1512,6 +1596,8 @@ export default function Pcb3dViewer({
       let statusRingsVisible = false;
       let faultHighlightsVisible = true;
       const syncHighlightAndRings = () => {
+        bridgeJumperMesh.visible = faultHighlightsVisible;
+        scorchTintMesh.visible = faultHighlightsVisible;
         for (const [id, item] of partGroups.entries()) {
           const isSel = id === activeHighlightId;
           const isFaultFocus = Boolean(faultHighlightsVisible && item.spec.isFieldFault);
@@ -1981,7 +2067,7 @@ export default function Pcb3dViewer({
                     }`}
                   >
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    מוקדי כשל (Enable/TVS)
+                    מוקדי כשל (FLAG 01–03)
                   </button>
                   <button
                     type="button"

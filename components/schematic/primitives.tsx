@@ -597,15 +597,18 @@ export function ShuntResistor({
   x,
   y,
   label,
+  value = '[mΩ TBD]',
   onClick,
   highlighted,
 }: {
   x: number;
   y: number;
   label: string;
+  value?: string;
   onClick?: () => void;
   highlighted?: boolean;
 }) {
+  const isVerified = value !== '[mΩ TBD]';
   return (
     <g
       transform={`translate(${x}, ${y})`}
@@ -622,15 +625,21 @@ export function ShuntResistor({
         width={16}
         height={24}
         fill={highlighted ? '#fef2f2' : '#f8fafc'}
-        stroke={highlighted ? '#b91c1c' : '#b45309'}
+        stroke={highlighted ? '#b91c1c' : isVerified ? '#047857' : '#b45309'}
         strokeWidth={1.8}
       />
       <line x1={0} y1={12} x2={0} y2={22} className="stroke-slate-700 dark:stroke-slate-300" strokeWidth={2} />
       <text x={14} y={-1} fontSize={9.2} fontWeight={700} fontFamily="var(--font-mono)" className="fill-slate-900 dark:fill-slate-100">
         {label}
       </text>
-      <text x={14} y={10} fontSize={7.8} fontFamily="var(--font-mono)" className="fill-amber-700 dark:fill-amber-400">
-        [mΩ TBD]
+      <text
+        x={14}
+        y={10}
+        fontSize={7.8}
+        fontFamily="var(--font-mono)"
+        className={isVerified ? 'fill-emerald-700 dark:fill-emerald-400' : 'fill-amber-700 dark:fill-amber-400'}
+      >
+        {value}
       </text>
     </g>
   );
