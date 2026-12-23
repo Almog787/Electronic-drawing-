@@ -41,12 +41,16 @@ import {
   type FlukeProbePair,
 } from '@/lib/pcb-diagnostics';
 import PcbDiagnosticsDrawer from './pcb-diagnostics-drawer';
+import type { SimVisualState } from '@/lib/board-simulation';
 
 interface Pcb3dViewerProps {
   doc: BoardDocument;
   isDark: boolean;
   onJumpToSheet: (sheetId: number, netName?: string) => void;
   onInspectComponentInSchematic: (componentId: string, sheetId: number) => void;
+  simState?: SimVisualState | null;
+  onOpenSimulation?: () => void;
+  onToggleSimOverlay?: (active: boolean) => void;
 }
 
 type CameraPresetId = 'iso' | 'controller' | 'power' | 'enable' | 'edge' | 'can';
@@ -1338,6 +1342,9 @@ export default function Pcb3dViewer({
   isDark,
   onJumpToSheet,
   onInspectComponentInSchematic,
+  simState = null,
+  onOpenSimulation,
+  onToggleSimOverlay,
 }: Pcb3dViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<'hardware' | 'diagnostics'>('hardware');
@@ -1458,6 +1465,7 @@ export default function Pcb3dViewer({
       probePairIdx: number;
       results: DiagnosticResultsMap;
     }) => void;
+    syncSimulation: (sim: SimVisualState | null) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -1695,6 +1703,93 @@ export default function Pcb3dViewer({
       scorchTintMesh.position.set(1.28, PCB_BOARD_T / 2 + 0.18, 2.04);
       scorchTintMesh.visible = true;
       scene.add(scorchTintMesh);
+
+      // Live Simulation 3D Additions (External Ballast 2.2Ω, Bulk Cap 1000µF/A, CAN 120Ω, Status LED glow)
+      const simAddedGroup = new THREE.Group();
+      scene.add(simAddedGroup);
+
+      // External Ballast Resistor (2.2Ω / 50W gold anodized housing off PAD 1 & PAD 2)
+      const ballastGroup = new THREE.Group();
+      const ballastMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.36, metalness: 0.72 });
+      const ballastBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 1.56), ballastMat);
+      ballastBody.position.set(-5.05, PCB_BOARD_T / 2 + 0.21, 0.08);
+      ballastBody.castShadow = true;
+      ballastGroup.add(ballastBody);
+      for (const fz of [-0.55, -0.25, 0.05, 0.35, 0.65]) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.12), ballastMat);
+        fin.position.set(-5.05, PCB_BOARD_T / 2 + 0.44, fz);
+        ballastGroup.add(fin);
+      }
+      const bLead1 = new THREE.Mesh(
+        new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-3.98, PCB_BOARD_T / 2 + 0.06, -1.32),
+            new THREE.Vector3(-4.52, PCB_BOARD_T / 2 + 0.35, -0.98),
+            new THREE.Vector3(-4.72, PCB_BOARD_T / 2 + 0.22, -0.68),
+          ]),
+          14,
+          0.04,
+          8,
+          false
+        ),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 })
+      );
+      const bLead2 = new THREE.Mesh(
+        new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-3.98, PCB_BOARD_T / 2 + 0.06, 1.46),
+            new THREE.Vector3(-4.56, PCB_BOARD_T / 2 + 0.32, 1.15),
+            new THREE.Vector3(-4.72, PCB_BOARD_T / 2 + 0.22, 0.85),
+          ]),
+          14,
+          0.04,
+          8,
+          false
+        ),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 })
+      );
+      ballastGroup.add(bLead1, bLead2);
+      ballastGroup.visible = false;
+      simAddedGroup.add(ballastGroup);
+
+      // External Bulk Capacitor (1000µF/A blue cylinder near PAD 2/3)
+      const extCapGroup = new THREE.Group();
+      const extCapBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 1.25, 22),
+        new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38, metalness: 0.15 })
+      );
+      extCapBody.position.set(-4.92, PCB_BOARD_T / 2 + 0.62, 1.86);
+      extCapBody.castShadow = true;
+      const extCapTop = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.39, 0.39, 0.04, 22),
+        shared.aluCanMat
+      );
+      extCapTop.position.set(-4.92, PCB_BOARD_T / 2 + 1.26, 1.86);
+      extCapGroup.add(extCapBody, extCapTop);
+      extCapGroup.visible = false;
+      simAddedGroup.add(extCapGroup);
+
+      // External CAN 120Ω Terminator beside WE 760390014
+      const canTermGroup = new THREE.Group();
+      const canTermBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.26, 0.32),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.42, metalness: 0.1 })
+      );
+      canTermBody.position.set(4.82, PCB_BOARD_T / 2 + 0.14, 1.0);
+      canTermGroup.add(canTermBody);
+      canTermGroup.visible = false;
+      simAddedGroup.add(canTermGroup);
+
+      // Live glowing CiA 301 LED bead floating slightly on top of LED_STATUS (3.46, 0.56)
+      const simLedMat = new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const simLedMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), simLedMat);
+      simLedMesh.position.set(3.46, PCB_BOARD_T / 2 + 0.15, 0.56);
+      simLedMesh.visible = false;
+      simAddedGroup.add(simLedMesh);
 
       // Build clickable PCB parts & optional irregular grey thermal paste smears
       const extraTextures: THREE.Texture[] = [];
@@ -2132,6 +2227,7 @@ export default function Pcb3dViewer({
       let activeDiagSelectedId: string | null = 'P01';
       let activeProbePairIdx = 0;
       let activeDiagResults: DiagnosticResultsMap = {};
+      let activeSimState: SimVisualState | null = null;
 
       const applyBoardDimming = (dim: boolean) => {
         const tint = dim ? 0x9aa4b2 : 0xffffff;
@@ -2140,10 +2236,35 @@ export default function Pcb3dViewer({
       };
 
       const syncHighlightAndRings = () => {
-        bridgeJumperMesh.visible = faultHighlightsVisible || diagnosticsActive;
-        scorchTintMesh.visible = faultHighlightsVisible || diagnosticsActive;
+        const simOn = Boolean(activeSimState && activeSimState.active);
+        bridgeJumperMesh.visible = simOn
+          ? activeSimState!.bridgeJumperPresent
+          : faultHighlightsVisible || diagnosticsActive;
+        scorchTintMesh.visible = simOn
+          ? activeSimState!.jstSootActive
+          : faultHighlightsVisible || diagnosticsActive;
         diagGroup.visible = diagnosticsActive;
         applyBoardDimming(diagnosticsActive);
+
+        ballastGroup.visible = Boolean(simOn && activeSimState!.addedBallast);
+        extCapGroup.visible = Boolean(simOn && activeSimState!.addedBulkCap);
+        canTermGroup.visible = Boolean(simOn && activeSimState!.addedCanTerm);
+        if (simOn && activeSimState!.ledColor !== 'off') {
+          simLedMesh.visible = true;
+          simLedMat.color.setHex(
+            activeSimState!.ledColor === 'green'
+              ? 0x22c55e
+              : activeSimState!.ledColor === 'red'
+              ? 0xef4444
+              : 0xf59e0b
+          );
+        } else {
+          simLedMesh.visible = false;
+        }
+
+        const simHiddenSet = new Set<string>(simOn ? activeSimState!.hiddenPartIds : []);
+        const simHotSet = new Set<string>(simOn ? activeSimState!.hotPartIds : []);
+        const simShortSet = new Set<string>(simOn ? activeSimState!.shortedPartIds : []);
 
         const selectedHotspotPartIds = new Set<string>();
         if (diagnosticsActive && activeDiagSelectedId) {
@@ -2154,12 +2275,25 @@ export default function Pcb3dViewer({
         }
 
         for (const [id, item] of partGroups.entries()) {
+          const isSimHidden = simHiddenSet.has(id);
+          const isSimShort = simShortSet.has(id);
+          const isSimHot = simHotSet.has(id);
+          item.group.visible = !isSimHidden;
+
           const isSel = !diagnosticsActive && id === activeHighlightId;
           const isDiagPart = diagnosticsActive && selectedHotspotPartIds.has(id);
           const isFaultFocus = !diagnosticsActive && Boolean(faultHighlightsVisible && item.spec.isFieldFault);
           const mat = item.ring.material as THREE.MeshBasicMaterial;
-          if (isSel || isDiagPart) {
-            mat.color.setHex(isDiagPart ? 0x2563eb : 0x2563eb);
+          if (isSimShort || isSimHot) {
+            mat.color.setHex(isSimShort ? 0xef4444 : 0xf97316);
+            mat.opacity = 0.96;
+            item.ring.visible = true;
+          } else if (isSimHidden) {
+            mat.color.setHex(0xf59e0b);
+            mat.opacity = 0.88;
+            item.ring.visible = true;
+          } else if (isSel || isDiagPart) {
+            mat.color.setHex(0x2563eb);
             mat.opacity = 0.94;
             item.ring.visible = true;
           } else if (isFaultFocus) {
@@ -2358,6 +2492,21 @@ export default function Pcb3dViewer({
             redRingMat.opacity = 0.55 + pWave * 0.45;
             blkRingMat.opacity = 0.55 + pWave * 0.45;
           }
+          keepGoing = true;
+        }
+
+        // Live blinking Status LED on hardware GPU while simulation is active
+        if (activeSimState?.active && !isSoftwareGl && simLedMesh.visible) {
+          const pat = activeSimState.ledPattern;
+          const phase = now % 1400;
+          let lit = true;
+          if (pat === 'blink_2_5hz') lit = phase % 400 < 200;
+          else if (pat === 'single_flash') lit = phase < 200;
+          else if (pat === 'double_flash') lit = phase < 200 || (phase >= 400 && phase < 600);
+          else if (pat === 'flicker') lit = phase % 100 < 50;
+          simLedMat.opacity = lit ? 0.98 : 0.14;
+          const ls = lit ? 1.15 : 0.72;
+          simLedMesh.scale.set(ls, ls, ls);
           keepGoing = true;
         }
 
@@ -2577,6 +2726,11 @@ export default function Pcb3dViewer({
           syncHighlightAndRings();
           requestRender();
         },
+        syncSimulation: (sim) => {
+          activeSimState = sim;
+          syncHighlightAndRings();
+          requestRender();
+        },
       };
 
       requestRender();
@@ -2663,6 +2817,10 @@ export default function Pcb3dViewer({
       results: diagResults,
     });
   }, [viewMode, visibleHotspotIds, selectedHotspotId, selectedProbePairIdx, diagResults]);
+
+  useEffect(() => {
+    sceneCtrlRef.current?.syncSimulation(simState || null);
+  }, [simState]);
 
   const handlePresetClick = (id: CameraPresetId) => {
     setPreset(id);
@@ -2803,6 +2961,55 @@ export default function Pcb3dViewer({
             <span className="font-mono font-bold" dir="ltr">24V</span>, הגבלת{' '}
             <span className="font-mono font-bold" dir="ltr">0.5A–1A</span>).
           </p>
+        </div>
+      )}
+
+      {/* Compact Live Simulation Sync Banner */}
+      {simState && (
+        <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 dark:text-blue-100">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                simState.ledColor === 'green'
+                  ? 'bg-emerald-500'
+                  : simState.ledColor === 'red'
+                  ? 'bg-red-500'
+                  : simState.ledColor === 'amber'
+                  ? 'bg-amber-500'
+                  : 'bg-slate-400'
+              }`}
+            />
+            <strong>סימולציה חיה מחוברת ל-3D:</strong>
+            <span className="font-mono font-bold" dir="ltr">
+              {simState.vinActual.toFixed(1)}V · {simState.currentDrawA.toFixed(2)}A
+              {simState.currentLimited ? ' (CC)' : ''}
+            </span>
+            <span className="text-blue-800 dark:text-blue-300">
+              {simState.hiddenPartIds.length > 0 && `הוסרו ${simState.hiddenPartIds.length} רכיבים (מסומנים בכתום) · `}
+              {simState.shortedPartIds.length > 0 && `קצר מסומן באדום · `}
+              {simState.ledLabelHe}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {onOpenSimulation && (
+              <button
+                type="button"
+                onClick={onOpenSimulation}
+                className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-medium"
+              >
+                שנה סימולציה
+              </button>
+            )}
+            {onToggleSimOverlay && (
+              <button
+                type="button"
+                onClick={() => onToggleSimOverlay(false)}
+                className="px-2 py-1 rounded border border-blue-300 dark:border-blue-700 text-[11px] hover:bg-blue-100 dark:hover:bg-blue-900"
+              >
+                נתק מ-3D
+              </button>
+            )}
+          </div>
         </div>
       )}
 

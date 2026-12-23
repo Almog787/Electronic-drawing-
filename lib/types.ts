@@ -192,4 +192,4 @@ export interface TechnicianState {
   customChecks: ContinuityCheckItem[];
 }
 
-export type AppView = 'schematics' | 'pcb3d' | 'diagnostics' | 'specs' | 'documents';
+export type AppView = 'schematics' | 'pcb3d' | 'simulation' | 'diagnostics' | 'specs' | 'documents';

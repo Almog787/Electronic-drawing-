@@ -10,11 +10,28 @@ import Pcb3dViewer from './pcb-3d-viewer';
 import DiagnosticsView from './diagnostics-view';
 import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
+import BoardSimulationView, { type SimChangeLogItem } from './board-simulation-view';
+import {
+  DEFAULT_SIM_ADDED,
+  DEFAULT_SIM_INPUTS,
+  DEFAULT_SIM_PARTS,
+  SIM_ADD_CATALOG,
+  SIM_PART_CATALOG,
+  evaluateBoardSimulation,
+  type SimAddId,
+  type SimAddedMap,
+  type SimInputs,
+  type SimPartId,
+  type SimPartState,
+  type SimPartsMap,
+  type SimPreset,
+} from '@/lib/board-simulation';
 
 const STORAGE_DOCS_KEY = 'schematic-workbench-custom-docs-v1';
 const STORAGE_OVERRIDES_KEY = 'schematic-workbench-doc-overrides-v5';
 const STORAGE_TECH_PREFIX = 'schematic-workbench-tech-v1-';
 const STORAGE_THEME_KEY = 'schematic-workbench-theme-v1';
+const STORAGE_SIM_KEY = 'schematic-workbench-sim-v1';
 
 const EMPTY_TECH_STATE: TechnicianState = {
   checkedItems: {},
@@ -35,6 +52,13 @@ export default function SchematicWorkbench() {
   const [focusedFlagId, setFocusedFlagId] = useState<string | null>(null);
   const [techStateByDoc, setTechStateByDoc] = useState<Record<string, TechnicianState>>({});
   const [isDark, setIsDark] = useState(false);
+
+  // Interactive Board Power-On & Circuit Modification Simulation State
+  const [simInputs, setSimInputs] = useState<SimInputs>(DEFAULT_SIM_INPUTS);
+  const [simParts, setSimParts] = useState<SimPartsMap>(DEFAULT_SIM_PARTS);
+  const [simAdded, setSimAdded] = useState<SimAddedMap>(DEFAULT_SIM_ADDED);
+  const [simOverlayIn3d, setSimOverlayIn3d] = useState<boolean>(false);
+  const [simChangeLog, setSimChangeLog] = useState<SimChangeLogItem[]>([]);
 
   // Load persisted client state asynchronously after mount to avoid hydration mismatches
   useEffect(() => {
@@ -64,6 +88,18 @@ export default function SchematicWorkbench() {
           setTechStateByDoc({
             [INITIAL_DOCUMENTS[0].id]: JSON.parse(savedTechRaw) as TechnicianState,
           });
+        }
+
+        const savedSimRaw = localStorage.getItem(STORAGE_SIM_KEY);
+        if (savedSimRaw) {
+          const parsedSim = JSON.parse(savedSimRaw) as {
+            inputs?: Partial<SimInputs>;
+            parts?: Partial<SimPartsMap>;
+            added?: Partial<SimAddedMap>;
+          };
+          if (parsedSim.inputs) setSimInputs((prev) => ({ ...prev, ...parsedSim.inputs }));
+          if (parsedSim.parts) setSimParts((prev) => ({ ...prev, ...parsedSim.parts }));
+          if (parsedSim.added) setSimAdded((prev) => ({ ...prev, ...parsedSim.added }));
         }
       } catch {
         // Ignore storage errors in restricted browsing modes
@@ -100,6 +136,111 @@ export default function SchematicWorkbench() {
   const checkedCount = [...activeDoc.checklist, ...activeTechState.customChecks].filter(
     (c) => activeTechState.checkedItems[c.id]
   ).length;
+
+  const simResult = useMemo(
+    () => evaluateBoardSimulation(simInputs, simParts, simAdded),
+    [simInputs, simParts, simAdded]
+  );
+
+  const persistSim = (nextInputs: SimInputs, nextParts: SimPartsMap, nextAdded: SimAddedMap) => {
+    try {
+      localStorage.setItem(
+        STORAGE_SIM_KEY,
+        JSON.stringify({ inputs: nextInputs, parts: nextParts, added: nextAdded })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  };
+
+  const pushSimLog = (kind: SimChangeLogItem['kind'], title: string, impact: string) => {
+    const time = new Date().toLocaleTimeString('he-IL', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setSimChangeLog((prev) => [{ id: `${Date.now()}-${Math.random()}`, time, kind, title, impact }, ...prev].slice(0, 18));
+  };
+
+  const handleSimChangeInputs = (patch: Partial<SimInputs>) => {
+    const next = { ...simInputs, ...patch };
+    setSimInputs(next);
+    persistSim(next, simParts, simAdded);
+    if (typeof patch.powered === 'boolean') {
+      pushSimLog(
+        'power',
+        patch.powered ? 'הדלקת ספק כוח' : 'כיבוי ספק כוח',
+        patch.powered ? `מתח הזנה ${next.vin}V (הגבלת ${next.currentLimit.toFixed(1)}A)` : 'הלוח כבוי ובטוח למדידת Ω.'
+      );
+    } else if (typeof patch.reversePolarity === 'boolean') {
+      pushSimLog(
+        patch.reversePolarity ? 'short' : 'restore',
+        patch.reversePolarity ? 'היפוך קוטביות' : 'תיקון קוטביות',
+        patch.reversePolarity ? 'בדיקת הגנת B127 מפני קוטביות הפוכה.' : 'קוטביות כניסה חזרה לתקין.'
+      );
+    }
+  };
+
+  const handleSimSetPartState = (partId: SimPartId, state: SimPartState) => {
+    const meta = SIM_PART_CATALOG.find((p) => p.id === partId);
+    const next = { ...simParts, [partId]: state };
+    setSimParts(next);
+    persistSim(simInputs, next, simAdded);
+    if (meta) {
+      if (state === 'removed') {
+        pushSimLog('remove', `הוסר ${meta.designator}:`, meta.onRemoveHe);
+      } else if (state === 'shorted') {
+        pushSimLog('short', `קצר ב-${meta.designator}:`, meta.onShortHe || 'נוצר קצר ברכיב.');
+      } else {
+        pushSimLog(
+          partId === 'bridge_3_1' ? 'short' : 'restore',
+          partId === 'bridge_3_1' ? 'הותקן גשר 0 Ω:' : `הוחזר ${meta.designator}:`,
+          partId === 'bridge_3_1'
+            ? meta.onShortHe || 'גשר קצר מותקן בין פד 3 ל-1!'
+            : `${meta.labelHe} חזר למצב תקין במעגל.`
+        );
+      }
+    }
+  };
+
+  const handleSimToggleAdded = (addId: SimAddId) => {
+    const meta = SIM_ADD_CATALOG.find((a) => a.id === addId);
+    const nextVal = !simAdded[addId];
+    const next = { ...simAdded, [addId]: nextVal };
+    setSimAdded(next);
+    persistSim(simInputs, simParts, next);
+    if (meta) {
+      pushSimLog(
+        nextVal ? (meta.isRisk ? 'short' : 'add') : 'restore',
+        nextVal ? `נוסף ${meta.designator}:` : `הוסר ${meta.designator}:`,
+        nextVal ? meta.onAddHe : meta.onRemoveHe
+      );
+    }
+  };
+
+  const handleSimApplyPreset = (preset: SimPreset) => {
+    const nextInputs = { ...DEFAULT_SIM_INPUTS, ...preset.inputs };
+    const nextParts = { ...DEFAULT_SIM_PARTS, ...preset.parts };
+    const nextAdded = { ...DEFAULT_SIM_ADDED, ...preset.added };
+    setSimInputs(nextInputs);
+    setSimParts(nextParts);
+    setSimAdded(nextAdded);
+    persistSim(nextInputs, nextParts, nextAdded);
+    pushSimLog('preset', `תרחיש: ${preset.labelHe}`, preset.descriptionHe);
+  };
+
+  const handleSimResetAll = () => {
+    setSimInputs(DEFAULT_SIM_INPUTS);
+    setSimParts(DEFAULT_SIM_PARTS);
+    setSimAdded(DEFAULT_SIM_ADDED);
+    persistSim(DEFAULT_SIM_INPUTS, DEFAULT_SIM_PARTS, DEFAULT_SIM_ADDED);
+    pushSimLog('preset', 'איפוס מעבדה:', 'הלוח הוחזר למצב תקין (24V / 0.5A) ללא גשר מקצר.');
+  };
+
+  const handleOpenSimIn3d = () => {
+    setSimOverlayIn3d(true);
+    setView('pcb3d');
+  };
 
   const toggleTheme = () => {
     setIsDark((prev) => {
@@ -271,6 +412,7 @@ export default function SchematicWorkbench() {
   const navItems: Array<{ id: AppView; label: string }> = [
     { id: 'schematics', label: 'שרטוטים' },
     { id: 'pcb3d', label: 'תלת-ממד' },
+    { id: 'simulation', label: 'סימולציה' },
     { id: 'diagnostics', label: 'אבחון תקלות' },
     { id: 'specs', label: 'מפרט ו־BOM' },
     { id: 'documents', label: 'מסמכים' },
@@ -395,6 +537,26 @@ export default function SchematicWorkbench() {
               isDark={isDark}
               onJumpToSheet={handleJumpToSheet}
               onInspectComponentInSchematic={handleInspectComponentInSchematic}
+              simState={simOverlayIn3d ? simResult.visual : null}
+              onOpenSimulation={() => setView('simulation')}
+              onToggleSimOverlay={setSimOverlayIn3d}
+            />
+          )}
+
+          {view === 'simulation' && (
+            <BoardSimulationView
+              inputs={simInputs}
+              parts={simParts}
+              added={simAdded}
+              result={simResult}
+              onChangeInputs={handleSimChangeInputs}
+              onSetPartState={handleSimSetPartState}
+              onToggleAdded={handleSimToggleAdded}
+              onApplyPreset={handleSimApplyPreset}
+              onResetAll={handleSimResetAll}
+              onOpenIn3d={handleOpenSimIn3d}
+              changeLog={simChangeLog}
+              onClearLog={() => setSimChangeLog([])}
             />
           )}
 
