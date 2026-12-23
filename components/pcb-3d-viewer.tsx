@@ -10,8 +10,11 @@ import {
   ChevronDown,
   ChevronUp,
   Droplets,
+  FlipVertical2,
   Layers,
   RotateCcw,
+  ShieldAlert,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { BoardDocument } from '@/lib/types';
@@ -24,6 +27,19 @@ import {
   PCB_PARTS,
   type PcbPartSpec,
 } from '@/lib/pcb-3d-layout';
+import {
+  DIAGNOSTIC_FILTERS,
+  DIAGNOSTIC_HOTSPOTS,
+  RESULT_STATUS_META,
+  buildDiagnosticStorageKey,
+  matchesDiagnosticFilter,
+  type DiagnosticBoardRevision,
+  type DiagnosticFilterId,
+  type DiagnosticHotspot,
+  type DiagnosticResultStatus,
+  type DiagnosticResultsMap,
+} from '@/lib/pcb-diagnostics';
+import PcbDiagnosticsDrawer from './pcb-diagnostics-drawer';
 
 interface Pcb3dViewerProps {
   doc: BoardDocument;
@@ -1252,6 +1268,13 @@ export default function Pcb3dViewer({
   onInspectComponentInSchematic,
 }: Pcb3dViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [viewMode, setViewMode] = useState<'hardware' | 'diagnostics'>('hardware');
+  const [boardSide, setBoardSide] = useState<'controller' | 'power'>('controller');
+  const [diagFilter, setDiagFilter] = useState<DiagnosticFilterId>('all');
+  const [boardRevision, setBoardRevision] = useState<DiagnosticBoardRevision>('I144-03H3');
+  const [diagResults, setDiagResults] = useState<DiagnosticResultsMap>({});
+  const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>('P01');
+
   const [selectedPartId, setSelectedPartId] = useState<string | null>('u-mcu');
   const [hoverInfo, setHoverInfo] = useState<{ label: string; designator: string } | null>(null);
   const [preset, setPreset] = useState<CameraPresetId>('iso');
@@ -1261,6 +1284,78 @@ export default function Pcb3dViewer({
   const [showFaultHighlights, setShowFaultHighlights] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const viewModeRef = useRef<'hardware' | 'diagnostics'>(viewMode);
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+
+  const visibleHotspotIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const h of DIAGNOSTIC_HOTSPOTS) {
+      if (matchesDiagnosticFilter(h, diagFilter)) ids.add(h.id);
+    }
+    return ids;
+  }, [diagFilter]);
+
+  const readRevisionResults = (rev: DiagnosticBoardRevision): DiagnosticResultsMap => {
+    try {
+      const raw = window.localStorage.getItem(buildDiagnosticStorageKey(rev));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setDiagResults(readRevisionResults('I144-03H3'));
+    });
+  }, []);
+
+  const persistDiagResults = (rev: DiagnosticBoardRevision, next: DiagnosticResultsMap) => {
+    try {
+      window.localStorage.setItem(buildDiagnosticStorageKey(rev), JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const handleChangeRevision = (rev: DiagnosticBoardRevision) => {
+    setBoardRevision(rev);
+    setDiagResults(readRevisionResults(rev));
+  };
+
+  const handleUpdateDiagStatus = (hotspotId: string, status: DiagnosticResultStatus) => {
+    setDiagResults((prev) => {
+      const current = prev[hotspotId] || { status: 'untested' as DiagnosticResultStatus, note: '' };
+      const next: DiagnosticResultsMap = {
+        ...prev,
+        [hotspotId]: { ...current, status, updatedAt: new Date().toISOString() },
+      };
+      persistDiagResults(boardRevision, next);
+      return next;
+    });
+  };
+
+  const handleUpdateDiagNote = (hotspotId: string, note: string) => {
+    setDiagResults((prev) => {
+      const current = prev[hotspotId] || { status: 'untested' as DiagnosticResultStatus, note: '' };
+      const next: DiagnosticResultsMap = {
+        ...prev,
+        [hotspotId]: { ...current, note, updatedAt: new Date().toISOString() },
+      };
+      persistDiagResults(boardRevision, next);
+      return next;
+    });
+  };
+
+  const handleResetRevision = () => {
+    setDiagResults({});
+    persistDiagResults(boardRevision, {});
+  };
 
   const selectedPart = useMemo(
     () => PCB_PARTS.find((p) => p.id === selectedPartId) || null,
@@ -1274,13 +1369,21 @@ export default function Pcb3dViewer({
 
   const sceneCtrlRef = useRef<{
     setCameraPreset: (id: CameraPresetId) => void;
+    flipToSide: (side: 'controller' | 'power') => void;
     focusPart: (part: PcbPartSpec) => void;
+    focusHotspot: (h: DiagnosticHotspot) => void;
     setExplodeTarget: (val: number) => void;
     setThermalVisible: (v: boolean) => void;
     setStatusRingsVisible: (v: boolean) => void;
     setFaultHighlightsVisible: (v: boolean) => void;
     setSelectedId: (id: string | null) => void;
     setThemeDark: (dark: boolean) => void;
+    syncDiagnostics: (opts: {
+      active: boolean;
+      visibleIds: Set<string>;
+      selectedId: string | null;
+      results: DiagnosticResultsMap;
+    }) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -1592,19 +1695,161 @@ export default function Pcb3dViewer({
         partGroups.set(spec.id, { group, baseY, lift: spec.explodeLift || 0.25, spec, ring });
       }
 
+      // Build 3D Diagnostic Hotspot Pins + Pulsing Halos + Crisp Label Sprites
+      const diagGroup = new THREE.Group();
+      diagGroup.visible = false;
+      scene.add(diagGroup);
+      const hotspotPickMeshes: THREE.Object3D[] = [];
+      const hotspotEntries = new Map<
+        string,
+        {
+          spec: DiagnosticHotspot;
+          root: THREE.Group;
+          halo: THREE.Mesh;
+          pinMat: THREE.MeshStandardMaterial;
+          haloMat: THREE.MeshBasicMaterial;
+          headMat: THREE.MeshStandardMaterial;
+          sprite: THREE.Sprite;
+          baseColor: number;
+          isSelected: boolean;
+        }
+      >();
+
+      const makeBadgeSpriteTex = (id: string, colorHex: number): THREE.CanvasTexture => {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 64;
+        const cx = c.getContext('2d')!;
+        const hexStr = '#' + colorHex.toString(16).padStart(6, '0');
+        cx.fillStyle = hexStr;
+        cx.beginPath();
+        cx.roundRect(6, 6, 116, 52, 12);
+        cx.fill();
+        cx.strokeStyle = '#ffffff';
+        cx.lineWidth = 4;
+        cx.stroke();
+        cx.fillStyle = '#ffffff';
+        cx.font = 'bold 30px monospace';
+        cx.textAlign = 'center';
+        cx.textBaseline = 'middle';
+        cx.fillText(id, 64, 33);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      };
+
+      for (const h of DIAGNOSTIC_HOTSPOTS) {
+        const dirY = h.side === 'controller' ? 1 : -1;
+        const surfY = dirY * (PCB_BOARD_T / 2);
+        const stemH = h.yOffset ?? 0.44;
+        const root = new THREE.Group();
+        root.position.set(h.x, surfY, h.z);
+
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: h.colorHex,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.65,
+          depthWrite: false,
+        });
+        const halo = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.34, 28), haloMat);
+        halo.rotation.x = -Math.PI / 2;
+        halo.position.y = dirY * 0.03;
+        halo.userData.hotspotId = h.id;
+        root.add(halo);
+        hotspotPickMeshes.push(halo);
+
+        const pinMat = new THREE.MeshStandardMaterial({
+          color: h.colorHex,
+          emissive: h.colorHex,
+          emissiveIntensity: 0.45,
+          roughness: 0.3,
+          metalness: 0.2,
+        });
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.018, stemH, 10), pinMat);
+        stem.position.y = dirY * (stemH / 2 + 0.02);
+        stem.userData.hotspotId = h.id;
+        root.add(stem);
+        hotspotPickMeshes.push(stem);
+
+        const headMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: h.colorHex,
+          emissiveIntensity: 0.85,
+          roughness: 0.2,
+          metalness: 0.1,
+        });
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 12), headMat);
+        head.position.y = dirY * (stemH + 0.06);
+        head.userData.hotspotId = h.id;
+        root.add(head);
+        hotspotPickMeshes.push(head);
+
+        const badgeTex = makeBadgeSpriteTex(h.id, h.colorHex);
+        extraTextures.push(badgeTex);
+        const spriteMat = new THREE.SpriteMaterial({
+          map: badgeTex,
+          transparent: true,
+          depthTest: false,
+        });
+        const sprite = new THREE.Sprite(spriteMat);
+        sprite.scale.set(0.66, 0.33, 1);
+        sprite.position.y = dirY * (stemH + 0.32);
+        sprite.renderOrder = 20;
+        sprite.userData.hotspotId = h.id;
+        root.add(sprite);
+        hotspotPickMeshes.push(sprite);
+
+        diagGroup.add(root);
+        hotspotEntries.set(h.id, {
+          spec: h,
+          root,
+          halo,
+          pinMat,
+          haloMat,
+          headMat,
+          sprite,
+          baseColor: h.colorHex,
+          isSelected: false,
+        });
+      }
+
       let activeHighlightId: string | null = 'u-mcu';
       let statusRingsVisible = false;
       let faultHighlightsVisible = true;
+      let diagnosticsActive = false;
+      let activeDiagVisibleIds = new Set<string>(DIAGNOSTIC_HOTSPOTS.map((x) => x.id));
+      let activeDiagSelectedId: string | null = 'P01';
+      let activeDiagResults: DiagnosticResultsMap = {};
+
+      const applyBoardDimming = (dim: boolean) => {
+        const tint = dim ? 0x9aa4b2 : 0xffffff;
+        boardCtrlMat.color.setHex(tint);
+        boardPowerMat.color.setHex(tint);
+      };
+
       const syncHighlightAndRings = () => {
-        bridgeJumperMesh.visible = faultHighlightsVisible;
-        scorchTintMesh.visible = faultHighlightsVisible;
+        bridgeJumperMesh.visible = faultHighlightsVisible || diagnosticsActive;
+        scorchTintMesh.visible = faultHighlightsVisible || diagnosticsActive;
+        diagGroup.visible = diagnosticsActive;
+        applyBoardDimming(diagnosticsActive);
+
+        const selectedHotspotPartIds = new Set<string>();
+        if (diagnosticsActive && activeDiagSelectedId) {
+          const entry = hotspotEntries.get(activeDiagSelectedId);
+          if (entry) {
+            for (const pid of entry.spec.partIds) selectedHotspotPartIds.add(pid);
+          }
+        }
+
         for (const [id, item] of partGroups.entries()) {
-          const isSel = id === activeHighlightId;
-          const isFaultFocus = Boolean(faultHighlightsVisible && item.spec.isFieldFault);
+          const isSel = !diagnosticsActive && id === activeHighlightId;
+          const isDiagPart = diagnosticsActive && selectedHotspotPartIds.has(id);
+          const isFaultFocus = !diagnosticsActive && Boolean(faultHighlightsVisible && item.spec.isFieldFault);
           const mat = item.ring.material as THREE.MeshBasicMaterial;
-          if (isSel) {
-            mat.color.setHex(0x2563eb);
-            mat.opacity = 0.92;
+          if (isSel || isDiagPart) {
+            mat.color.setHex(isDiagPart ? 0x2563eb : 0x2563eb);
+            mat.opacity = 0.94;
             item.ring.visible = true;
           } else if (isFaultFocus) {
             mat.color.setHex(0xdc2626);
@@ -1613,8 +1858,28 @@ export default function Pcb3dViewer({
           } else {
             mat.color.setHex(STATUS_HEX[item.spec.status] || 0x64748b);
             mat.opacity = 0.55;
-            item.ring.visible = statusRingsVisible;
+            item.ring.visible = !diagnosticsActive && statusRingsVisible;
           }
+        }
+
+        // Sync 3D diagnostic beacons
+        for (const [hid, ent] of hotspotEntries.entries()) {
+          const visible = diagnosticsActive && activeDiagVisibleIds.has(hid);
+          ent.root.visible = visible;
+          if (!visible) continue;
+          const resStatus = activeDiagResults[hid]?.status || 'untested';
+          const color =
+            resStatus === 'untested' ? ent.baseColor : RESULT_STATUS_META[resStatus].colorHex;
+          ent.isSelected = hid === activeDiagSelectedId;
+          ent.pinMat.color.setHex(color);
+          ent.pinMat.emissive.setHex(color);
+          ent.pinMat.emissiveIntensity = ent.isSelected ? 0.95 : 0.45;
+          ent.headMat.emissive.setHex(color);
+          ent.headMat.emissiveIntensity = ent.isSelected ? 1.3 : 0.75;
+          ent.haloMat.color.setHex(color);
+          ent.haloMat.opacity = ent.isSelected ? 0.92 : 0.55;
+          const s = ent.isSelected ? 1.24 : 1.0;
+          ent.sprite.scale.set(0.66 * s, 0.33 * s, 1);
         }
       };
       syncHighlightAndRings();
@@ -1684,6 +1949,19 @@ export default function Pcb3dViewer({
           keepGoing = true;
         }
 
+        // Gentle pulsing halo animation on hardware WebGL while in Diagnostics mode
+        if (diagnosticsActive && !isSoftwareGl) {
+          const t = now * 0.004;
+          for (const ent of hotspotEntries.values()) {
+            if (!ent.root.visible) continue;
+            const wave = 0.5 + 0.5 * Math.sin(t + (ent.isSelected ? 0 : ent.spec.x));
+            const sc = ent.isSelected ? 1.15 + wave * 0.45 : 0.92 + wave * 0.25;
+            ent.halo.scale.set(sc, sc, 1);
+            ent.haloMat.opacity = ent.isSelected ? 0.5 + wave * 0.45 : 0.3 + wave * 0.32;
+          }
+          keepGoing = true;
+        }
+
         renderer.render(scene, camera);
 
         if (keepGoing) {
@@ -1724,6 +2002,23 @@ export default function Pcb3dViewer({
       let downPos = { x: 0, y: 0 };
       let lastHoverTs = 0;
 
+      const pickHotspotAt = (clientX: number, clientY: number): DiagnosticHotspot | null => {
+        if (!diagnosticsActive) return null;
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(hotspotPickMeshes, false);
+        for (const h of hits) {
+          const hid = h.object.userData.hotspotId as string | undefined;
+          if (hid) {
+            const ent = hotspotEntries.get(hid);
+            if (ent && ent.root.visible) return ent.spec;
+          }
+        }
+        return null;
+      };
+
       const pickAt = (clientX: number, clientY: number): PcbPartSpec | null => {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1746,6 +2041,20 @@ export default function Pcb3dViewer({
       };
       const onPointerUp = (e: PointerEvent) => {
         if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+        const hHit = pickHotspotAt(e.clientX, e.clientY);
+        if (hHit) {
+          setSelectedHotspotId(hHit.id);
+          setBoardSide(hHit.side);
+          activeDiagSelectedId = hHit.id;
+          const dirY = hHit.side === 'controller' ? 1 : -1;
+          camGoalTarget.set(hHit.x, dirY * 0.25, hHit.z);
+          camGoalPos.set(hHit.x + 1.0, dirY * 4.2, hHit.z + (hHit.z < 0 ? -2.6 : 2.6));
+          isTransitioning = true;
+          syncHighlightAndRings();
+          requestRender();
+          return;
+        }
+        if (diagnosticsActive) return;
         const hit = pickAt(e.clientX, e.clientY);
         if (hit) {
           setSelectedPartId(hit.id);
@@ -1758,6 +2067,12 @@ export default function Pcb3dViewer({
         const now = performance.now();
         if (now - lastHoverTs < 65) return;
         lastHoverTs = now;
+        if (diagnosticsActive) {
+          const hHit = pickHotspotAt(e.clientX, e.clientY);
+          renderer.domElement.style.cursor = hHit ? 'pointer' : 'grab';
+          setHoverInfo(hHit ? { label: hHit.title, designator: hHit.id } : null);
+          return;
+        }
         const hit = pickAt(e.clientX, e.clientY);
         renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
         if (hit) {
@@ -1792,10 +2107,24 @@ export default function Pcb3dViewer({
           isTransitioning = true;
           requestRender();
         },
+        flipToSide: (side) => {
+          const targetPreset = side === 'power' ? CAMERA_PRESETS.power : CAMERA_PRESETS.controller;
+          camGoalPos.set(...targetPreset.pos);
+          camGoalTarget.set(...targetPreset.target);
+          isTransitioning = true;
+          requestRender();
+        },
         focusPart: (part) => {
           const dirY = part.side === 'controller' ? 1 : -1;
           camGoalTarget.set(part.x, dirY * 0.25, part.z);
           camGoalPos.set(part.x + 1.2, dirY * 3.8, part.z + (part.z < 0 ? -2.4 : 2.4));
+          isTransitioning = true;
+          requestRender();
+        },
+        focusHotspot: (h) => {
+          const dirY = h.side === 'controller' ? 1 : -1;
+          camGoalTarget.set(h.x, dirY * 0.25, h.z);
+          camGoalPos.set(h.x + 0.9, dirY * 4.2, h.z + (h.z < 0 ? -2.6 : 2.6));
           isTransitioning = true;
           requestRender();
         },
@@ -1827,6 +2156,14 @@ export default function Pcb3dViewer({
           scene.background = new THREE.Color(nextBg);
           scene.fog = new THREE.Fog(nextBg, 20, 42);
           floorMat.color.setHex(dark ? 0x0f1623 : 0xdce3ec);
+          requestRender();
+        },
+        syncDiagnostics: ({ active, visibleIds, selectedId, results }) => {
+          diagnosticsActive = active;
+          activeDiagVisibleIds = visibleIds;
+          activeDiagSelectedId = selectedId;
+          activeDiagResults = results;
+          syncHighlightAndRings();
           requestRender();
         },
       };
@@ -1889,66 +2226,181 @@ export default function Pcb3dViewer({
     sceneCtrlRef.current?.setSelectedId(selectedPartId);
   }, [selectedPartId]);
 
+  useEffect(() => {
+    sceneCtrlRef.current?.syncDiagnostics({
+      active: viewMode === 'diagnostics',
+      visibleIds: visibleHotspotIds,
+      selectedId: selectedHotspotId,
+      results: diagResults,
+    });
+  }, [viewMode, visibleHotspotIds, selectedHotspotId, diagResults]);
+
   const handlePresetClick = (id: CameraPresetId) => {
     setPreset(id);
+    if (id === 'power') setBoardSide('power');
+    if (id === 'controller') setBoardSide('controller');
     sceneCtrlRef.current?.setCameraPreset(id);
+  };
+
+  const handleFlipBoard = () => {
+    const nextSide = boardSide === 'controller' ? 'power' : 'controller';
+    setBoardSide(nextSide);
+    setPreset(nextSide);
+    sceneCtrlRef.current?.flipToSide(nextSide);
+  };
+
+  const handleSelectHotspot = (hotspot: DiagnosticHotspot) => {
+    setSelectedHotspotId(hotspot.id);
+    setBoardSide(hotspot.side);
+    setPreset(hotspot.side);
+    sceneCtrlRef.current?.focusHotspot(hotspot);
+  };
+
+  const handleToggleViewMode = (mode: 'hardware' | 'diagnostics') => {
+    setViewMode(mode);
+    if (mode === 'diagnostics') {
+      const target = DIAGNOSTIC_HOTSPOTS.find((h) => h.id === selectedHotspotId) || DIAGNOSTIC_HOTSPOTS[0];
+      setBoardSide(target.side);
+      sceneCtrlRef.current?.focusHotspot(target);
+    }
   };
 
   return (
     <div className="space-y-3">
-      {/* Compact Header Strip */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            מודל תלת-ממד אינטראקטיבי (מבוסס צילומי הלוח)
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono" dir="ltr">
-            Controller Side: {doc.controllerLabel} (+Y) · Power Side: {doc.pcbCode} (-Y)
-          </p>
+      {/* Compact Controls Header Strip */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              מודל תלת-ממד אינטראקטיבי — Crouzet SQ75 / SMi22 (80350001)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono" dir="ltr">
+              Controller Side: {doc.controllerLabel} (+Y) · Power Side: {boardRevision} (-Y)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Mode Toggle: Hardware vs Diagnostics */}
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => handleToggleViewMode('hardware')}
+                className={`px-3 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
+                  viewMode === 'hardware'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                רגיל (Hardware)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleViewMode('diagnostics')}
+                className={`px-3 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
+                  viewMode === 'diagnostics'
+                    ? 'bg-red-700 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400'
+                }`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                תקלות ובדיקות (Diagnostics)
+              </button>
+            </div>
+
+            {/* Smooth 180° Flip Board Button */}
+            <button
+              type="button"
+              onClick={handleFlipBoard}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 flex items-center gap-1.5 transition-colors"
+            >
+              <FlipVertical2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>
+                הפוך ל{boardSide === 'controller' ? 'צד כוח (I144-03H3/H1)' : 'צד בקר (79513240-O)'}
+              </span>
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <span>גרור לסיבוב 360° (כולל צד הכוח למטה) · גלגלת לזום · לחץ על רכיב לפרטים</span>
-        </div>
+
+        {/* Filter Chips Bar (Diagnostics Mode) */}
+        {viewMode === 'diagnostics' && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            {DIAGNOSTIC_FILTERS.map((f) => {
+              const active = diagFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setDiagFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    active
+                      ? f.activeClass
+                      : 'bg-white dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : f.dotClass}`} />
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Main 3D Stage */}
-      <div className="relative w-full h-[calc(100vh-238px)] min-h-[540px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#eef2f6] dark:bg-[#0b1019]">
-        {webglError ? (
-          <div className="w-full h-full flex items-center justify-center p-8 text-center">
-            <div className="max-w-md space-y-2">
-              <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">{webglError}</div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                ניתן להמשיך לעבוד באופן מלא עם השרטוטים הדו-ממדיים (8 גיליונות) וטבלאות האימות.
-              </p>
+      {/* Permanent Safety Banner (Diagnostics Mode) */}
+      {viewMode === 'diagnostics' && (
+        <div className="rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/60 px-4 py-2.5 flex items-start gap-2.5 text-xs text-red-900 dark:text-red-200">
+          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            <strong>אזהרת בטיחות לפני בדיקה: </strong>
+            חובה להסיר את הגשר המקצר (<span className="font-mono font-bold" dir="ltr">0 Ω</span>) בין פד{' '}
+            <span className="font-mono font-bold" dir="ltr">3</span> לפד{' '}
+            <span className="font-mono font-bold" dir="ltr">1</span> לפני כל מדידה או חיבור מתח. הדלקה ראשונה רק עם ספק מוגבל זרם (
+            <span className="font-mono font-bold" dir="ltr">24V</span>, הגבלת{' '}
+            <span className="font-mono font-bold" dir="ltr">0.5A–1A</span>).
+          </p>
+        </div>
+      )}
+
+      {/* Main Layout: 3D Stage + Optional Diagnostics Side Drawer */}
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch">
+        <div className="relative flex-1 min-w-0 h-[calc(100vh-238px)] min-h-[540px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#eef2f6] dark:bg-[#0b1019]">
+          {webglError ? (
+            <div className="w-full h-full flex items-center justify-center p-8 text-center">
+              <div className="max-w-md space-y-2">
+                <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto" />
+                <div className="text-sm font-semibold text-slate-900 dark:text-white">{webglError}</div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  ניתן להמשיך לעבוד באופן מלא עם השרטוטים הדו-ממדיים (8 גיליונות) וטבלאות האימות.
+                </p>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div ref={containerRef} className="w-full h-full" />
-        )}
+          ) : (
+            <div ref={containerRef} className="w-full h-full" />
+          )}
 
-        {/* Lightweight Hover Label */}
-        {hoverInfo && !webglError && (
-          <div className="absolute top-3 left-3 pointer-events-none px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-xs shadow-sm">
-            <span className="font-mono font-bold text-blue-700 dark:text-blue-400" dir="ltr">
-              {hoverInfo.designator}
-            </span>
-            <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
-            <span className="text-slate-800 dark:text-slate-200">{hoverInfo.label}</span>
-          </div>
-        )}
+          {/* Lightweight Hover Label */}
+          {hoverInfo && !webglError && (
+            <div className="absolute top-3 left-3 pointer-events-none px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs shadow-sm">
+              <span className="font-mono font-bold text-blue-700 dark:text-blue-400" dir="ltr">
+                {hoverInfo.designator}
+              </span>
+              <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-slate-800 dark:text-slate-200">{hoverInfo.label}</span>
+            </div>
+          )}
 
-        {/* Selected Component Detail Card */}
-        {selectedPart && !webglError && (
-          <div className="absolute top-3 right-3 w-[290px] max-w-[calc(100%-24px)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-3.5 shadow-md space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
-                  {selectedPart.designator} · {selectedPart.side === 'power' ? 'POWER SIDE (-Y)' : 'CONTROLLER SIDE (+Y)'}
-                </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug mt-0.5">
-                  {selectedPart.label}
-                </div>
+          {/* Selected Component Detail Card (Hardware Mode only) */}
+          {viewMode === 'hardware' && selectedPart && !webglError && (
+            <div className="absolute top-3 right-3 w-[290px] max-w-[calc(100%-24px)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-md space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
+                    {selectedPart.designator} · {selectedPart.side === 'power' ? 'POWER SIDE (-Y)' : 'CONTROLLER SIDE (+Y)'}
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug mt-0.5">
+                    {selectedPart.label}
+                  </div>
                 <div className={`text-[11px] font-medium mt-0.5 ${STATUS_META[selectedPart.status].textClass}`}>
                   {STATUS_META[selectedPart.status].glyph} {STATUS_META[selectedPart.status].labelHe} ({selectedPart.status})
                 </div>
@@ -2101,6 +2553,23 @@ export default function Pcb3dViewer({
               </div>
             )}
           </div>
+        )}
+        </div>
+
+        {/* Diagnostics Side Drawer */}
+        {viewMode === 'diagnostics' && (
+          <PcbDiagnosticsDrawer
+            boardRevision={boardRevision}
+            onChangeRevision={handleChangeRevision}
+            selectedHotspotId={selectedHotspotId}
+            onSelectHotspot={handleSelectHotspot}
+            results={diagResults}
+            onUpdateStatus={handleUpdateDiagStatus}
+            onUpdateNote={handleUpdateDiagNote}
+            onResetRevision={handleResetRevision}
+            visibleHotspotIds={visibleHotspotIds}
+            onJumpToSheet={onJumpToSheet}
+          />
         )}
       </div>
     </div>
