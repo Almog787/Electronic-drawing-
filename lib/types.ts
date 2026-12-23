@@ -117,6 +117,14 @@ export interface SchematicSheetMeta {
   keyNets: string[];
 }
 
+export interface BoardZone {
+  id: string;
+  order: string;
+  title: string;
+  side: string;
+  details: string[];
+}
+
 export interface BoardDocument {
   id: string;
   title: string;
@@ -130,6 +138,9 @@ export interface BoardDocument {
   docNotice: string;
   revisionDate: string;
   isBuiltIn: boolean;
+  boardSummary?: string;
+  boardZones?: BoardZone[];
+  thermalNotes?: string[];
   systemParameters: SystemParameter[];
   connectors: ConnectorSpec[];
   sheets: SchematicSheetMeta[];

@@ -118,6 +118,53 @@ export default function SpecsBomView({ doc, onJumpToSheet }: SpecsBomViewProps) 
         </div>
       </section>
 
+      {/* Spatial Board Architecture & Thermal Management */}
+      {doc.boardZones && doc.boardZones.length > 0 && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              מבנה ה-PCB, חלוקה לאזורים וניהול תרמי
+            </h2>
+            {doc.boardSummary && (
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                {doc.boardSummary}
+              </p>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            {doc.boardZones.map((zone) => (
+              <div key={zone.id} className="px-5 py-3.5 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-2 lg:gap-6">
+                <div>
+                  <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                    {zone.order} · {zone.side}
+                  </div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {zone.title}
+                  </div>
+                </div>
+                <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {zone.details.map((line, i) => (
+                    <li key={i}>• {line}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          {doc.thermalNotes && doc.thermalNotes.length > 0 && (
+            <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                ניהול תרמי והפרדה מכנית:
+              </div>
+              {doc.thermalNotes.map((note, i) => (
+                <div key={i}>• {note}</div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* External Connectors Pinouts */}
       <section className="space-y-3">
         <div>

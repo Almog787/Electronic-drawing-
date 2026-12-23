@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
 export async function POST(req: NextRequest) {

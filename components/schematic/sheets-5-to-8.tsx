@@ -421,6 +421,23 @@ export function Sheet7IoStoUsb(props: SheetRenderProps) {
         showStatusOverlays={showStatusOverlays}
         onSelect={() => onSelectNet('USB_D+')}
       />
+      <BlockNode
+        x={715}
+        y={494}
+        w={248}
+        h={98}
+        title="2× White JST [TBD]"
+        lines={[
+          'Small white board connectors',
+          'Encoder / Brake / Prog [TBD]',
+          'Next to Micro-USB B',
+        ]}
+        status="TBD"
+        componentId="J_JST"
+        selectedComponent={selectedComponent}
+        showStatusOverlays={showStatusOverlays}
+        onSelect={() => onSelectComponent('J_JST')}
+      />
       <NetTag x={615} y={554} net="USB_D+" selectedNet={selectedNet} onSelectNet={onSelectNet} />
       <NetTag x={615} y={584} net="USB_D-" selectedNet={selectedNet} onSelectNet={onSelectNet} />
       <WireNet d="M 573 554 L 615 554" net="USB_D+" selectedNet={selectedNet} onSelectNet={onSelectNet} strokeWidth={1.8} color="#475569" />

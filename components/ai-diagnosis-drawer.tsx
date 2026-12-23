@@ -86,10 +86,10 @@ export default function AiDiagnosisDrawer({
   };
 
   const quickPrompts = [
-    'נתח את FAULT-FLAG-01 ו-FAULT-FLAG-02 וקבע סדר בדיקות לפני הפעלת מתח',
+    'נתח את כשל FAULT-FLAG-01: גשר 0 Ω על Ballast + כבל לא מקורי ונזק ל-TVS/Enable',
+    'קבע סדר מדידות רציפות ומצב דיודה לפדי הקצה 2, 3, 4 ולפד מימין ל-N מול J1',
     'אמת את ההבדל בין LM5101 ל-LM5101B ואת משמעות הסימון L5101 AM',
-    'בדוק מפרטי Toshiba TLP293 ו-WE 760390014 למטרות החלפה',
-    'הסבר כיצד לאבחן קוד שגיאה 0x22A0–0x22A3 במעגל MRC914',
+    'הסבר כיצד לאבחן קוד שגיאה 0x22A0–0x22A3 ו-FAULT-FLAG-02 מתחת ל-R_SH3',
   ];
 
   return (

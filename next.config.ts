@@ -17,14 +17,6 @@ const nextConfig: NextConfig = {
   },
   images: {
     unoptimized: isStaticExport,
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'picsum.photos',
-        port: '',
-        pathname: '/**',
-      },
-    ],
   },
   output: isStaticExport ? 'export' : 'standalone',
   trailingSlash: isStaticExport,
