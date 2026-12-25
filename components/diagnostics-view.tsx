@@ -11,6 +11,7 @@ import {
   Search,
   Square,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -30,6 +31,7 @@ interface DiagnosticsViewProps {
   onUpdateTechState: (updater: (prev: TechnicianState) => TechnicianState) => void;
   onUpdateDoc: (updater: (prev: BoardDocument) => BoardDocument) => void;
   onJumpToSheet: (sheetId: number, netName?: string) => void;
+  onOpenPcbLab?: (tab: 'gerber' | 'spice' | 're_drc') => void;
 }
 
 export default function DiagnosticsView({
@@ -39,6 +41,7 @@ export default function DiagnosticsView({
   onUpdateTechState,
   onUpdateDoc,
   onJumpToSheet,
+  onOpenPcbLab,
 }: DiagnosticsViewProps) {
   const [codeQuery, setCodeQuery] = useState('');
   const [selectedEmergencyCode, setSelectedEmergencyCode] = useState<string>(
@@ -274,6 +277,30 @@ export default function DiagnosticsView({
     const a = document.createElement('a');
     a.href = url;
     a.download = `${doc.id}-diagnostic-report.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportChecklistCsv = () => {
+    const header = ['Group', 'ID', 'Title', 'Target', 'Expected', 'Checked', 'Measurement', 'Sheet'];
+    const rows = allChecks.map((c) => [
+      c.group,
+      c.id,
+      c.title,
+      c.target,
+      c.expected,
+      techState.checkedItems[c.id] ? 'YES' : 'NO',
+      techState.measurements[c.id] || '',
+      String(c.sheetId),
+    ]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${doc.id}-continuity-checklist.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -798,6 +825,24 @@ export default function DiagnosticsView({
             >
               <Plus className="w-3.5 h-3.5" />
               הוסף בדיקה
+            </button>
+            {onOpenPcbLab && (
+              <button
+                type="button"
+                onClick={() => onOpenPcbLab('re_drc')}
+                className="px-3 py-1.5 text-xs font-medium rounded-md border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/50 flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                מפת רציפות ו-DRC
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportChecklistCsv}
+              className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
             </button>
             <button
               type="button"

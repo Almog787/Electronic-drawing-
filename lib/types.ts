@@ -192,4 +192,22 @@ export interface TechnicianState {
   customChecks: ContinuityCheckItem[];
 }
 
-export type AppView = 'schematics' | 'pcb3d' | 'simulation' | 'diagnostics' | 'specs' | 'documents';
+export interface ReContinuityLink {
+  id: string;
+  fromRef: string;
+  toRef: string;
+  netName: string;
+  measuredOhm: string;
+  verified: boolean;
+  layerHint: 'Top' | 'Bottom' | 'Inner' | 'Unknown';
+  notes: string;
+}
+
+export type AppView =
+  | 'schematics'
+  | 'pcb3d'
+  | 'simulation'
+  | 'cadlab'
+  | 'diagnostics'
+  | 'specs'
+  | 'documents';

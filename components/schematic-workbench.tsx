@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Download, Moon, Sun } from 'lucide-react';
-import type { AppView, BoardDocument, TechnicianState } from '@/lib/types';
+import type { AppView, BoardDocument, ReContinuityLink, TechnicianState } from '@/lib/types';
 import { INITIAL_DOCUMENTS } from '@/lib/crouzet-80350001';
 import SchematicViewer from './schematic-viewer';
 import Pcb3dViewer from './pcb-3d-viewer';
@@ -11,6 +11,7 @@ import DiagnosticsView from './diagnostics-view';
 import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
 import BoardSimulationView, { type SimChangeLogItem } from './board-simulation-view';
+import PcbLabView, { type PcbLabTab } from './pcb-lab-view';
 import {
   DEFAULT_SIM_ADDED,
   DEFAULT_SIM_INPUTS,
@@ -34,6 +35,30 @@ const STORAGE_OVERRIDES_KEY = 'schematic-workbench-doc-overrides-v5';
 const STORAGE_TECH_PREFIX = 'schematic-workbench-tech-v1-';
 const STORAGE_THEME_KEY = 'schematic-workbench-theme-v1';
 const STORAGE_SIM_KEY = 'schematic-workbench-sim-v1';
+const STORAGE_RE_LINKS_KEY = 'schematic-workbench-re-links-v1';
+
+const DEFAULT_RE_LINKS: ReContinuityLink[] = [
+  {
+    id: 're-seed-1',
+    fromRef: 'PAD3',
+    toRef: 'PAD1',
+    netName: 'SHUNT+/0V',
+    measuredOhm: '0.1',
+    verified: false,
+    layerHint: 'Bottom',
+    notes: 'גשר מקצר חשוד (FAULT-FLAG-01) — חובה להסיר לפני חיבור מתח!',
+  },
+  {
+    id: 're-seed-2',
+    fromRef: 'PAD2',
+    toRef: 'D_IN1:A',
+    netName: 'POWER_IN',
+    measuredOhm: '0.2',
+    verified: true,
+    layerHint: 'Bottom',
+    notes: 'כניסת כוח ראשית מפד 2 לכיוון הגנת קוטביות.',
+  },
+];
 
 const EMPTY_TECH_STATE: TechnicianState = {
   checkedItems: {},
@@ -62,6 +87,11 @@ export default function SchematicWorkbench() {
   const [simLatches, setSimLatches] = useState<SimRuntimeLatches>(EMPTY_SIM_LATCHES);
   const [simOverlayIn3d, setSimOverlayIn3d] = useState<boolean>(false);
   const [simChangeLog, setSimChangeLog] = useState<SimChangeLogItem[]>([]);
+
+  // Client-side PCB Lab (Gerber/KiCad, SPICE, Reverse-Engineering Continuity Mapper)
+  const [reLinks, setReLinks] = useState<ReContinuityLink[]>(DEFAULT_RE_LINKS);
+  const [pcbLabTab, setPcbLabTab] = useState<PcbLabTab>('gerber');
+  const [spicePresetId, setSpicePresetId] = useState<string>('sto_input');
 
   // Load persisted client state asynchronously after mount to avoid hydration mismatches
   useEffect(() => {
@@ -105,6 +135,12 @@ export default function SchematicWorkbench() {
           if (parsedSim.parts) setSimParts((prev) => ({ ...DEFAULT_SIM_PARTS, ...prev, ...parsedSim.parts }));
           if (parsedSim.added) setSimAdded((prev) => ({ ...DEFAULT_SIM_ADDED, ...prev, ...parsedSim.added }));
           if (parsedSim.latches) setSimLatches({ ...EMPTY_SIM_LATCHES, ...parsedSim.latches });
+        }
+
+        const savedReLinksRaw = localStorage.getItem(STORAGE_RE_LINKS_KEY);
+        if (savedReLinksRaw) {
+          const parsedLinks = JSON.parse(savedReLinksRaw) as ReContinuityLink[];
+          if (Array.isArray(parsedLinks)) setReLinks(parsedLinks);
         }
       } catch {
         // Ignore storage errors in restricted browsing modes
@@ -363,6 +399,43 @@ export default function SchematicWorkbench() {
     setView('pcb3d');
   };
 
+  const persistReLinks = (next: ReContinuityLink[]) => {
+    try {
+      localStorage.setItem(STORAGE_RE_LINKS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
+  const handleAddReLink = (link: ReContinuityLink) => {
+    const next = [link, ...reLinks];
+    setReLinks(next);
+    persistReLinks(next);
+  };
+
+  const handleToggleReLinkVerified = (id: string) => {
+    const next = reLinks.map((lk) => (lk.id === id ? { ...lk, verified: !lk.verified } : lk));
+    setReLinks(next);
+    persistReLinks(next);
+  };
+
+  const handleDeleteReLink = (id: string) => {
+    const next = reLinks.filter((lk) => lk.id !== id);
+    setReLinks(next);
+    persistReLinks(next);
+  };
+
+  const handleOpenSpicePreset = (presetId: string) => {
+    setSpicePresetId(presetId);
+    setPcbLabTab('spice');
+    setView('cadlab');
+  };
+
+  const handleOpenPcbLab = (tab: PcbLabTab) => {
+    setPcbLabTab(tab);
+    setView('cadlab');
+  };
+
   const toggleTheme = () => {
     setIsDark((prev) => {
       const next = !prev;
@@ -534,6 +607,7 @@ export default function SchematicWorkbench() {
     { id: 'schematics', label: 'שרטוטים' },
     { id: 'pcb3d', label: 'תלת-ממד' },
     { id: 'simulation', label: 'סימולציה' },
+    { id: 'cadlab', label: 'מעבדת PCB' },
     { id: 'diagnostics', label: 'אבחון תקלות' },
     { id: 'specs', label: 'מפרט ו־BOM' },
     { id: 'documents', label: 'מסמכים' },
@@ -679,8 +753,22 @@ export default function SchematicWorkbench() {
               onRepairBurned={handleSimRepairBurned}
               onDisableEnableReset={handleSimDisableEnableReset}
               onOpenIn3d={handleOpenSimIn3d}
+              onOpenSpicePreset={handleOpenSpicePreset}
               changeLog={simChangeLog}
               onClearLog={() => setSimChangeLog([])}
+            />
+          )}
+
+          {view === 'cadlab' && (
+            <PcbLabView
+              doc={activeDoc}
+              links={reLinks}
+              activeTab={pcbLabTab}
+              spicePresetId={spicePresetId}
+              onChangeTab={setPcbLabTab}
+              onAddLink={handleAddReLink}
+              onToggleLinkVerified={handleToggleReLinkVerified}
+              onDeleteLink={handleDeleteReLink}
             />
           )}
 
@@ -692,6 +780,7 @@ export default function SchematicWorkbench() {
               onUpdateTechState={handleUpdateTechState}
               onUpdateDoc={handleUpdateActiveDoc}
               onJumpToSheet={handleJumpToSheet}
+              onOpenPcbLab={handleOpenPcbLab}
             />
           )}
 

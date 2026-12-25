@@ -516,12 +516,17 @@ export default function DocumentsView({
       {/* GitHub Pages Deployment Note */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-          פריסה אוטומטית ל-GitHub Pages
+          פריסה אוטומטית ל-GitHub Pages ועיבוד מקומי מלא
         </h3>
         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
           הפרויקט כולל קובץ Workflow מוכן ב־<span className="font-mono" dir="ltr">.github/workflows/deploy.yml</span>. לאחר העלאת הקוד ל-GitHub, היכנס אל{' '}
           <span className="font-mono" dir="ltr">Settings → Pages → Source: GitHub Actions</span>. בכל Push לענף{' '}
           <span className="font-mono" dir="ltr">main</span> המערכת נבנית אוטומטית כאתר סטטי (<span className="font-mono" dir="ltr">./out</span>) ומתפרסמת.
+        </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          כל יכולות המעבדה — מציג <span className="font-mono" dir="ltr">Gerber RS-274X / Excellon</span>, צפייה וייצוא{' '}
+          <span className="font-mono" dir="ltr">KiCad (.kicad_sch / .kicad_pcb / .net)</span>, סימולטור{' '}
+          <span className="font-mono" dir="ltr">MNA / SPICE</span> ומפת הרציפות עם בדיקות ה-<span className="font-mono" dir="ltr">DRC</span> — רצות 100% בדפדפן עם שמירה ב־<span className="font-mono" dir="ltr">localStorage</span> וללא העלאת קבצים לשרת.
         </p>
       </section>
     </div>

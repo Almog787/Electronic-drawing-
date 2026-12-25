@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Trash2,
   Usb,
+  Waves,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ interface BoardSimulationViewProps {
   onRepairBurned: () => void;
   onDisableEnableReset: () => void;
   onOpenIn3d: () => void;
+  onOpenSpicePreset?: (presetId: string) => void;
   changeLog: SimChangeLogItem[];
   onClearLog: () => void;
 }
@@ -126,6 +128,7 @@ export default function BoardSimulationView({
   onRepairBurned,
   onDisableEnableReset,
   onOpenIn3d,
+  onOpenSpicePreset,
   changeLog,
   onClearLog,
 }: BoardSimulationViewProps) {
@@ -178,15 +181,35 @@ export default function BoardSimulationView({
             <button
               type="button"
               onClick={onOpenIn3d}
-              className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Box className="w-4 h-4" />
               <span>הצג השפעה על הלוח ב-3D</span>
             </button>
+            {onOpenSpicePreset && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenSpicePreset('dc_bus_ballast')}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Waves className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>פתח DC-Bus ב-SPICE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenSpicePreset('sto_input')}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Waves className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>פתח STO ב-SPICE</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onResetAll}
-              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>איפוס מעבדה</span>
@@ -777,6 +800,140 @@ export default function BoardSimulationView({
                 </div>
               </div>
             </div>
+
+            {/* Compact Transient DC-Bus SVG Scope (0..2.0 ms) */}
+            {(() => {
+              const W = 640;
+              const H = 128;
+              const padL = 42;
+              const padR = 14;
+              const padT = 14;
+              const padB = 22;
+              const plotW = W - padL - padR;
+              const plotH = H - padT - padB;
+              const peakV = Math.max(98, result.dcBusV + result.dcBusRippleVpp + result.inductiveSpikeV + 8);
+              const yForV = (v: number) => padT + plotH - (Math.max(0, Math.min(peakV, v)) / peakV) * plotH;
+              const samples = 80;
+              const pts: string[] = [];
+              for (let i = 0; i <= samples; i++) {
+                const tMs = (i / samples) * 2.0;
+                const x = padL + (tMs / 2.0) * plotW;
+                const ripple = (result.dcBusRippleVpp * 0.5) * Math.sin(2 * Math.PI * 5 * tMs);
+                // Switching / inductive transient event centered at t = 0.65 ms
+                const dt = tMs - 0.65;
+                const spike =
+                  dt > 0
+                    ? result.inductiveSpikeV * Math.exp(-dt * 4.5) * Math.cos(2 * Math.PI * 6.5 * dt)
+                    : 0;
+                const v = inputs.powered ? Math.max(0, result.dcBusV + ripple + spike) : 0;
+                pts.push(`${x.toFixed(1)},${yForV(v).toFixed(1)}`);
+              }
+              const y75 = yForV(75);
+              const y90 = yForV(90);
+              const traceMax = result.dcBusV + result.inductiveSpikeV;
+              const traceColor =
+                !inputs.powered
+                  ? '#64748b'
+                  : traceMax >= 90
+                  ? '#dc2626'
+                  : traceMax >= 75
+                  ? '#d97706'
+                  : '#0284c7';
+              return (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200">
+                      <Waves className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      <span>אוסילוסקופ DC-Bus רגעי (<span className="font-mono" dir="ltr">0–2.0 ms</span>)</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[10px]" dir="ltr">
+                      <span className="text-slate-500">DC: {result.dcBusV.toFixed(1)}V</span>
+                      <span className="text-amber-600 dark:text-amber-400">--- 75V Max</span>
+                      <span className="text-red-600 dark:text-red-400">--- 90V ABS</span>
+                      {onOpenSpicePreset && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSpicePreset('dc_bus_ballast')}
+                          className="text-blue-700 dark:text-blue-400 hover:underline font-sans font-semibold"
+                          dir="rtl"
+                        >
+                          אימות מלא ב-SPICE ←
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <svg
+                    viewBox={`0 0 ${W} ${H}`}
+                    className="w-full h-[120px] block select-none"
+                    role="img"
+                    aria-label="גרף מתח DC-Bus רגעי"
+                  >
+                    {[0, 25, 50, 75, 90].map((v) => {
+                      const y = yForV(v);
+                      const is75 = v === 75;
+                      const is90 = v === 90;
+                      return (
+                        <g key={v}>
+                          <line
+                            x1={padL}
+                            y1={y}
+                            x2={W - padR}
+                            y2={y}
+                            stroke={is90 ? '#ef4444' : is75 ? '#f59e0b' : 'currentColor'}
+                            strokeOpacity={is90 || is75 ? 0.8 : 0.12}
+                            strokeWidth={is90 || is75 ? 1.1 : 0.8}
+                            strokeDasharray={is90 || is75 ? '5 4' : undefined}
+                          />
+                          <text
+                            x={padL - 5}
+                            y={y + 3}
+                            textAnchor="end"
+                            fontSize="9.5"
+                            className="fill-slate-500 font-mono"
+                          >
+                            {v}V
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {[0, 0.5, 1.0, 1.5, 2.0].map((t) => {
+                      const x = padL + (t / 2.0) * plotW;
+                      return (
+                        <g key={t}>
+                          <line
+                            x1={x}
+                            y1={padT}
+                            x2={x}
+                            y2={H - padB}
+                            stroke="currentColor"
+                            strokeOpacity={0.08}
+                            strokeWidth={0.8}
+                          />
+                          <text
+                            x={x}
+                            y={H - 6}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            className="fill-slate-500 font-mono"
+                          >
+                            {t.toFixed(1)}ms
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <line x1={padL} y1={y75} x2={W - padR} y2={y75} stroke="transparent" />
+                    <line x1={padL} y1={y90} x2={W - padR} y2={y90} stroke="transparent" />
+                    <polyline
+                      fill="none"
+                      stroke={traceColor}
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      points={pts.join(' ')}
+                    />
+                  </svg>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {result.rails.map((rail) => (

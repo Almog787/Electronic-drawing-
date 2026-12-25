@@ -22,6 +22,13 @@ import type {
   VerificationStatus,
 } from '@/lib/types';
 import { STATUS_META } from '@/lib/status-styles';
+import {
+  downloadTextFile,
+  generateGerberOutlineText,
+  generateKicadNetlist,
+  generateKicadPcbStarter,
+  generateKicadSchematicStarter,
+} from '@/lib/cad-exporters';
 
 interface SpecsBomViewProps {
   doc: BoardDocument;
@@ -798,6 +805,42 @@ export default function SpecsBomView({ doc, onJumpToSheet, onUpdateDoc }: SpecsB
             >
               <Download className="w-3.5 h-3.5" />
               CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadTextFile(`${doc.id}.net`, generateKicadNetlist(doc, []))}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-500 flex items-center gap-1 whitespace-nowrap font-mono"
+              dir="ltr"
+            >
+              <Download className="w-3 h-3" />
+              KiCad .net
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadTextFile(`${doc.id}.kicad_sch`, generateKicadSchematicStarter(doc, []))}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-500 flex items-center gap-1 whitespace-nowrap font-mono"
+              dir="ltr"
+            >
+              <Download className="w-3 h-3" />
+              .kicad_sch
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadTextFile(`${doc.id}.kicad_pcb`, generateKicadPcbStarter(doc, []))}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-500 flex items-center gap-1 whitespace-nowrap font-mono"
+              dir="ltr"
+            >
+              <Download className="w-3 h-3" />
+              .kicad_pcb
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadTextFile(`${doc.id}_Edge_Cuts.gm1`, generateGerberOutlineText(74, 56))}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-500 flex items-center gap-1 whitespace-nowrap font-mono"
+              dir="ltr"
+            >
+              <Download className="w-3 h-3" />
+              Edge.gm1
             </button>
           </div>
         </div>
