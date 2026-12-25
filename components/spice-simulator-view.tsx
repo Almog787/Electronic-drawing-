@@ -9,6 +9,8 @@ const TRACE_COLORS = ['#06b6d4', '#f59e0b', '#10b981', '#f43f5e', '#a855f7', '#3
 
 interface SpiceSimulatorViewProps {
   initialPresetId?: string;
+  customNetlist?: string;
+  customTitle?: string;
 }
 
 function WaveformChart({
@@ -210,11 +212,16 @@ function WaveformChart({
   );
 }
 
-export default function SpiceSimulatorView({ initialPresetId }: SpiceSimulatorViewProps) {
+export default function SpiceSimulatorView({
+  initialPresetId,
+  customNetlist,
+  customTitle,
+}: SpiceSimulatorViewProps) {
   const initialPreset = SPICE_PRESETS.find((p) => p.id === initialPresetId) || SPICE_PRESETS[0];
-  const [presetId, setPresetId] = useState(initialPreset.id);
-  const [netlist, setNetlist] = useState(initialPreset.netlist);
-  const [result, setResult] = useState<SpiceResult>(() => runSpiceSimulation(initialPreset.netlist));
+  const initialSrc = customNetlist?.trim() ? customNetlist : initialPreset.netlist;
+  const [presetId, setPresetId] = useState(customNetlist?.trim() ? 'custom' : initialPreset.id);
+  const [netlist, setNetlist] = useState(initialSrc);
+  const [result, setResult] = useState<SpiceResult>(() => runSpiceSimulation(initialSrc));
   const [hiddenNodes, setHiddenNodes] = useState<Record<string, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -252,7 +259,9 @@ export default function SpiceSimulatorView({ initialPresetId }: SpiceSimulatorVi
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              מעגלי SPICE מוכנים של Crouzet SQ75 / SMi22
+              {presetId === 'custom' && customTitle
+                ? `Netlist נטען: ${customTitle}`
+                : 'מעגלי SPICE מוכנים של Crouzet SQ75 / SMi22'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               פותר משוואות MNA (Modified Nodal Analysis) מקומי ב-TypeScript ללא תלות בשרת או הורדת WASM חיצונית.

@@ -27,8 +27,18 @@ interface PointMm {
   y: number;
 }
 
-export default function GerberKicadViewer() {
-  const [layers, setLayers] = useState<ParsedCadLayer[]>(() => buildCrouzetDemoLayers());
+interface GerberKicadViewerProps {
+  externalLayers?: ParsedCadLayer[];
+  externalNotice?: string;
+}
+
+export default function GerberKicadViewer({
+  externalLayers,
+  externalNotice,
+}: GerberKicadViewerProps = {}) {
+  const [layers, setLayers] = useState<ParsedCadLayer[]>(() =>
+    externalLayers && externalLayers.length > 0 ? externalLayers : buildCrouzetDemoLayers()
+  );
   const [flipX, setFlipX] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [measureMode, setMeasureMode] = useState(false);
@@ -39,7 +49,7 @@ export default function GerberKicadViewer() {
   const [measureA, setMeasureA] = useState<PointMm | null>(null);
   const [measureB, setMeasureB] = useState<PointMm | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(externalNotice || null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);

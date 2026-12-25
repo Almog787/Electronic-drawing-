@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Download, Moon, Sun } from 'lucide-react';
 import type { AppView, BoardDocument, ReContinuityLink, TechnicianState } from '@/lib/types';
@@ -12,6 +12,9 @@ import SpecsBomView from './specs-bom-view';
 import DocumentsView from './documents-view';
 import BoardSimulationView, { type SimChangeLogItem } from './board-simulation-view';
 import PcbLabView, { type PcbLabTab } from './pcb-lab-view';
+import type { ParsedCadLayer } from '@/lib/gerber-parser';
+import type { AnalyzedFileResult } from '@/lib/file-analyzer';
+import type { SampleProject } from '@/lib/sample-projects';
 import {
   DEFAULT_SIM_ADDED,
   DEFAULT_SIM_INPUTS,
@@ -88,10 +91,22 @@ export default function SchematicWorkbench() {
   const [simOverlayIn3d, setSimOverlayIn3d] = useState<boolean>(false);
   const [simChangeLog, setSimChangeLog] = useState<SimChangeLogItem[]>([]);
 
-  // Client-side PCB Lab (Gerber/KiCad, SPICE, Reverse-Engineering Continuity Mapper)
+  // Client-side PCB Lab (Gerber/KiCad, SPICE, Reverse-Engineering Continuity Mapper, File Analyzer & Samples)
   const [reLinks, setReLinks] = useState<ReContinuityLink[]>(DEFAULT_RE_LINKS);
-  const [pcbLabTab, setPcbLabTab] = useState<PcbLabTab>('gerber');
+  const [pcbLabTab, setPcbLabTab] = useState<PcbLabTab>('analyzer');
   const [spicePresetId, setSpicePresetId] = useState<string>('sto_input');
+  const [customSpice, setCustomSpice] = useState<{ key: number; netlist: string; title: string } | null>(null);
+  const [cadViewerPayload, setCadViewerPayload] = useState<{
+    key: number;
+    layers: ParsedCadLayer[];
+    notice: string;
+  } | null>(null);
+  const [analyzedFiles, setAnalyzedFiles] = useState<AnalyzedFileResult[]>([]);
+  const payloadSeqRef = useRef(0);
+  const nextPayloadKey = () => {
+    payloadSeqRef.current += 1;
+    return payloadSeqRef.current;
+  };
 
   // Load persisted client state asynchronously after mount to avoid hydration mismatches
   useEffect(() => {
@@ -426,6 +441,7 @@ export default function SchematicWorkbench() {
   };
 
   const handleOpenSpicePreset = (presetId: string) => {
+    setCustomSpice(null);
     setSpicePresetId(presetId);
     setPcbLabTab('spice');
     setView('cadlab');
@@ -434,6 +450,65 @@ export default function SchematicWorkbench() {
   const handleOpenPcbLab = (tab: PcbLabTab) => {
     setPcbLabTab(tab);
     setView('cadlab');
+  };
+
+  const handleOpenCadLayers = (layers: ParsedCadLayer[], notice: string) => {
+    setCadViewerPayload({ key: nextPayloadKey(), layers, notice });
+    setPcbLabTab('gerber');
+    setView('cadlab');
+  };
+
+  const handleOpenSpiceNetlist = (netlist: string, title: string) => {
+    setCustomSpice({ key: nextPayloadKey(), netlist, title });
+    setPcbLabTab('spice');
+    setView('cadlab');
+  };
+
+  const handleEnsureAndSelectDoc = (doc: BoardDocument, stayInCadLab = false) => {
+    const isBuiltIn = INITIAL_DOCUMENTS.some((d) => d.id === doc.id);
+    if (!isBuiltIn) {
+      const exists = customDocs.some((d) => d.id === doc.id);
+      if (!exists) {
+        handleAddDocument(doc);
+      }
+    }
+    setActiveDocId(doc.id);
+    setActiveSheetId(1);
+    setSelectedNet(null);
+    setSelectedComponent(null);
+    if (!stayInCadLab) {
+      setView('schematics');
+    }
+  };
+
+  const handleImportContinuityLinks = (incoming: ReContinuityLink[]) => {
+    setReLinks(incoming);
+    persistReLinks(incoming);
+    setPcbLabTab('re_drc');
+    setView('cadlab');
+  };
+
+  const handleLoadFullSampleProject = (project: SampleProject) => {
+    const doc = project.buildDoc();
+    handleEnsureAndSelectDoc(doc, true);
+    setReLinks(project.continuityLinks);
+    persistReLinks(project.continuityLinks);
+    setCustomSpice({ key: nextPayloadKey(), netlist: project.spiceNetlist, title: project.spiceTitle });
+    setCadViewerPayload({
+      key: nextPayloadKey(),
+      layers: project.buildLayers(),
+      notice: `נטען פרויקט הדוגמא המלא: ${project.titleHe}`,
+    });
+    setPcbLabTab('gerber');
+    setView('cadlab');
+  };
+
+  const handleAddAnalyzedFiles = (results: AnalyzedFileResult[]) => {
+    setAnalyzedFiles((prev) => [...results, ...prev]);
+  };
+
+  const handleRemoveAnalyzedFile = (id: string) => {
+    setAnalyzedFiles((prev) => prev.filter((it) => it.id !== id));
   };
 
   const toggleTheme = () => {
@@ -765,10 +840,22 @@ export default function SchematicWorkbench() {
               links={reLinks}
               activeTab={pcbLabTab}
               spicePresetId={spicePresetId}
+              customSpice={customSpice}
+              cadViewerPayload={cadViewerPayload}
+              analyzedFiles={analyzedFiles}
               onChangeTab={setPcbLabTab}
               onAddLink={handleAddReLink}
               onToggleLinkVerified={handleToggleReLinkVerified}
               onDeleteLink={handleDeleteReLink}
+              onAddAnalyzedFiles={handleAddAnalyzedFiles}
+              onRemoveAnalyzedFile={handleRemoveAnalyzedFile}
+              onClearAnalyzedFiles={() => setAnalyzedFiles([])}
+              onOpenCadLayers={handleOpenCadLayers}
+              onOpenSpiceNetlist={handleOpenSpiceNetlist}
+              onImportBoardDoc={(doc) => handleEnsureAndSelectDoc(doc, false)}
+              onImportContinuityLinks={handleImportContinuityLinks}
+              onLoadFullSampleProject={handleLoadFullSampleProject}
+              onLoadSampleProjectDoc={(p) => handleEnsureAndSelectDoc(p.buildDoc(), false)}
             />
           )}
 
@@ -802,6 +889,7 @@ export default function SchematicWorkbench() {
               onDeleteDocument={handleDeleteDocument}
               onUpdateDoc={handleUpdateDocById}
               onResetBuiltInDoc={handleResetBuiltInDoc}
+              onOpenPcbLab={handleOpenPcbLab}
             />
           )}
         </motion.div>

@@ -13,6 +13,7 @@ interface DocumentsViewProps {
   onDeleteDocument: (docId: string) => void;
   onUpdateDoc: (docId: string, updater: (prev: BoardDocument) => BoardDocument) => void;
   onResetBuiltInDoc: (docId: string) => void;
+  onOpenPcbLab?: (tab: 'analyzer' | 'library') => void;
 }
 
 export default function DocumentsView({
@@ -24,6 +25,7 @@ export default function DocumentsView({
   onDeleteDocument,
   onUpdateDoc,
   onResetBuiltInDoc,
+  onOpenPcbLab,
 }: DocumentsViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -239,6 +241,26 @@ export default function DocumentsView({
             <FileUp className="w-3.5 h-3.5" />
             ייבא JSON
           </button>
+          {onOpenPcbLab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenPcbLab('analyzer')}
+                className="px-3 py-2 text-xs font-medium rounded-md border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/50 flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                ניתוח קבצים
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPcbLab('library')}
+                className="px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                פרויקטים לדוגמא (5)
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}

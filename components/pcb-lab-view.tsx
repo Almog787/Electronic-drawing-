@@ -7,6 +7,8 @@ import {
   CheckSquare,
   Download,
   ExternalLink,
+  FileUp,
+  FolderOpen,
   Layers,
   Plus,
   Square,
@@ -15,8 +17,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { BoardDocument, ReContinuityLink } from '@/lib/types';
+import type { ParsedCadLayer } from '@/lib/gerber-parser';
+import type { AnalyzedFileResult } from '@/lib/file-analyzer';
+import type { SampleProject } from '@/lib/sample-projects';
 import GerberKicadViewer from './gerber-kicad-viewer';
 import SpiceSimulatorView from './spice-simulator-view';
+import FileAnalyzerView from './file-analyzer-view';
+import SampleProjectsView from './sample-projects-view';
 import {
   downloadTextFile,
   generateGerberOutlineText,
@@ -26,17 +33,29 @@ import {
   runReverseEngineeringDrc,
 } from '@/lib/cad-exporters';
 
-export type PcbLabTab = 'gerber' | 'spice' | 're_drc' | 'toolchain';
+export type PcbLabTab = 'analyzer' | 'library' | 'gerber' | 'spice' | 're_drc' | 'toolchain';
 
 interface PcbLabViewProps {
   doc: BoardDocument;
   links: ReContinuityLink[];
   activeTab: PcbLabTab;
   spicePresetId?: string;
+  customSpice?: { key: number; netlist: string; title: string } | null;
+  cadViewerPayload?: { key: number; layers: ParsedCadLayer[]; notice: string } | null;
+  analyzedFiles: AnalyzedFileResult[];
   onChangeTab: (tab: PcbLabTab) => void;
   onAddLink: (link: ReContinuityLink) => void;
   onToggleLinkVerified: (id: string) => void;
   onDeleteLink: (id: string) => void;
+  onAddAnalyzedFiles: (results: AnalyzedFileResult[]) => void;
+  onRemoveAnalyzedFile: (id: string) => void;
+  onClearAnalyzedFiles: () => void;
+  onOpenCadLayers: (layers: ParsedCadLayer[], notice: string) => void;
+  onOpenSpiceNetlist: (netlist: string, title: string) => void;
+  onImportBoardDoc: (doc: BoardDocument) => void;
+  onImportContinuityLinks: (links: ReContinuityLink[]) => void;
+  onLoadFullSampleProject: (project: SampleProject) => void;
+  onLoadSampleProjectDoc: (project: SampleProject) => void;
 }
 
 const TOOLCHAIN_ITEMS = [
@@ -96,10 +115,22 @@ export default function PcbLabView({
   links,
   activeTab,
   spicePresetId,
+  customSpice,
+  cadViewerPayload,
+  analyzedFiles,
   onChangeTab,
   onAddLink,
   onToggleLinkVerified,
   onDeleteLink,
+  onAddAnalyzedFiles,
+  onRemoveAnalyzedFile,
+  onClearAnalyzedFiles,
+  onOpenCadLayers,
+  onOpenSpiceNetlist,
+  onImportBoardDoc,
+  onImportContinuityLinks,
+  onLoadFullSampleProject,
+  onLoadSampleProjectDoc,
 }: PcbLabViewProps) {
   const [fromRef, setFromRef] = useState('');
   const [toRef, setToRef] = useState('');
@@ -131,6 +162,8 @@ export default function PcbLabView({
   };
 
   const tabs: Array<{ id: PcbLabTab; label: string; icon: React.ReactNode }> = [
+    { id: 'analyzer', label: `ניתוח קבצים${analyzedFiles.length > 0 ? ` (${analyzedFiles.length})` : ''}`, icon: <FileUp className="w-3.5 h-3.5" /> },
+    { id: 'library', label: 'ספריית דוגמאות', icon: <FolderOpen className="w-3.5 h-3.5" /> },
     { id: 'gerber', label: 'מציג Gerber / KiCad', icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'spice', label: 'סימולטור SPICE', icon: <Waves className="w-3.5 h-3.5" /> },
     { id: 're_drc', label: 'מפת רציפות, DRC וייצוא', icon: <Wrench className="w-3.5 h-3.5" /> },
@@ -197,12 +230,47 @@ export default function PcbLabView({
         </div>
       </section>
 
-      {activeTab === 'gerber' && <GerberKicadViewer />}
+      {activeTab === 'analyzer' && (
+        <FileAnalyzerView
+          items={analyzedFiles}
+          onAddResults={onAddAnalyzedFiles}
+          onRemoveResult={onRemoveAnalyzedFile}
+          onClearAll={onClearAnalyzedFiles}
+          onOpenCadLayers={onOpenCadLayers}
+          onOpenSpiceNetlist={onOpenSpiceNetlist}
+          onImportBoardDoc={onImportBoardDoc}
+          onImportContinuityLinks={onImportContinuityLinks}
+          onOpenLibrary={() => onChangeTab('library')}
+        />
+      )}
+
+      {activeTab === 'library' && (
+        <SampleProjectsView
+          onLoadFullProject={onLoadFullSampleProject}
+          onOpenProjectGerber={(p) =>
+            onOpenCadLayers(p.buildLayers(), `נטענו שכבות פרויקט הדוגמא: ${p.titleHe}`)
+          }
+          onOpenProjectSpice={(p) =>
+            onOpenSpiceNetlist(p.spiceNetlist, p.spiceTitle)
+          }
+          onLoadProjectDocOnly={onLoadSampleProjectDoc}
+        />
+      )}
+
+      {activeTab === 'gerber' && (
+        <GerberKicadViewer
+          key={cadViewerPayload ? `cad-${cadViewerPayload.key}` : 'cad-default'}
+          externalLayers={cadViewerPayload?.layers}
+          externalNotice={cadViewerPayload?.notice}
+        />
+      )}
 
       {activeTab === 'spice' && (
         <SpiceSimulatorView
-          key={spicePresetId || 'default'}
+          key={customSpice ? `sp-c-${customSpice.key}` : spicePresetId || 'default'}
           initialPresetId={spicePresetId}
+          customNetlist={customSpice?.netlist}
+          customTitle={customSpice?.title}
         />
       )}
 
